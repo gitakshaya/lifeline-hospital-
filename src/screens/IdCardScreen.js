@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, View, Text, Image, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, Image, ActivityIndicator, Platform } from 'react-native';
 import { Banner, Button } from '../components';
 import { CardRevealView } from '../animations';
+import { PageScroll } from '../responsive';
 import { HOSPITAL } from '../config';
 import { useTheme, BRAND } from '../theme';
 import { getIdCard } from '../api';
@@ -20,9 +21,9 @@ export default function IdCardScreen({ route }) {
   if (!c) return <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }}>
+    <PageScroll maxWidth={480}>
       <CardRevealView>
-        <View style={{ backgroundColor: BRAND.navy, borderRadius: 18, padding: 18, elevation: 6, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 12 }}>
+        <View style={{ backgroundColor: BRAND.navy, borderRadius: 18, padding: 20, elevation: 6, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 12 }}>
           <Banner height={62} style={{ marginBottom: 14 }} />
           <Text style={{ color: '#93C5FD', marginBottom: 12, fontWeight: '800', letterSpacing: 1 }}>
             {CARD_LABEL[c.cardType] || c.cardType} e-ID CARD
@@ -56,6 +57,6 @@ export default function IdCardScreen({ route }) {
           onPress={() => window.print()}
         />
       )}
-    </ScrollView>
+    </PageScroll>
   );
 }

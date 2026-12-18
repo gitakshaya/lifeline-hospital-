@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, View, Text, Modal, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, Modal, Platform, ActivityIndicator } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Card, Button, Field, Segment, Badge, KpiTile, Banner } from '../components';
 import { FadeInView, StaggerCard } from '../animations';
+import { PageScroll, ResponsiveRow } from '../responsive';
 import { useTheme, BRAND } from '../theme';
 import { HOSPITAL } from '../config';
 import { notify } from '../notify';
@@ -27,16 +28,13 @@ export default function BillingScreen() {
   const [loading, setLoading] = useState(true);
   const [offlineNote, setOfflineNote] = useState('');
 
-  // Invoices state
   const [bills, setBills] = useState([]);
   const [billForm, setBillForm] = useState({ patient: '', idNumber: '', consultFee: '', wardFee: '', discount: '0' });
   const [receiptBill, setReceiptBill] = useState(null);
 
-  // TPA Pre-Auth state
   const [preAuths, setPreAuths] = useState([]);
   const [paForm, setPaForm] = useState({ patient: '', idNumber: '', insurer: '', estimatedAmount: '' });
 
-  // Audit log state
   const [audits, setAudits] = useState([]);
 
   async function loadAll() {
@@ -48,7 +46,6 @@ export default function BillingScreen() {
       setPreAuths(p || []);
       setAudits(a || []);
     } catch (e) {
-      // Graceful local fallback if backend/Code.gs hasn't been re-deployed yet
       setOfflineNote('Using local cache — deploy updated backend/Code.gs & run setupSheet() to sync Billing, Pre-Auth & Audit tabs to Google Sheets.');
       try {
         const lb = JSON.parse((await AsyncStorage.getItem(LOCAL_BILLS_KEY)) || '[]');
@@ -145,7 +142,7 @@ export default function BillingScreen() {
   }
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }}>
+    <PageScroll maxWidth={1120}>
       <FadeInView>
         <Segment options={SECTIONS} value={tab} onChange={setTab} />
       </FadeInView>
@@ -161,102 +158,120 @@ export default function BillingScreen() {
       {tab === 'bills' && (
         <View>
           <FadeInView delay={60}>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
               <KpiTile label="Total Billed" value={`₹${totalAmt.toLocaleString('en-IN')}`} />
               <KpiTile label="Collected" value={`₹${paidAmt.toLocaleString('en-IN')}`} color={colors.success} />
               <KpiTile label="Pending" value={`₹${pendingAmt.toLocaleString('en-IN')}`} color={colors.warning} />
             </View>
           </FadeInView>
 
-          <FadeInView delay={100}>
-            <Card>
-              <Text style={{ fontWeight: '800', fontSize: 16, color: colors.text, marginBottom: 10 }}>Create Patient Invoice</Text>
-              <Field label="Patient Name *" value={billForm.patient} onChangeText={(v) => setBillForm({ ...billForm, patient: v })} />
-              <Field label="Lifeline e-ID (optional)" autoCapitalize="characters" value={billForm.idNumber} onChangeText={(v) => setBillForm({ ...billForm, idNumber: v })} />
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Field label="Consult Fee (₹)" keyboardType="numeric" value={billForm.consultFee} onChangeText={(v) => setBillForm({ ...billForm, consultFee: v })} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Field label="Ward / IPD (₹)" keyboardType="numeric" value={billForm.wardFee} onChangeText={(v) => setBillForm({ ...billForm, wardFee: v })} />
-                </View>
-              </View>
-              <Field label="Discount (₹)" keyboardType="numeric" value={billForm.discount} onChangeText={(v) => setBillForm({ ...billForm, discount: v })} />
-              <Button title="Generate Invoice" color={colors.teal} onPress={handleCreateBill} />
-            </Card>
-          </FadeInView>
-
-          {bills.map((b, i) => {
-            const isPaid = String(b.status).toUpperCase() === 'PAID';
-            const amt = Number(b.total || (Number(b.consultFee || 0) + Number(b.wardFee || 0) - Number(b.discount || 0)));
-            return (
-              <StaggerCard key={b.billId || i} index={i}>
+          <ResponsiveRow breakpoint={860} gap={16}>
+            <View style={{ flex: 1 }}>
+              <FadeInView delay={100}>
                 <Card>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ fontWeight: '800', fontSize: 15, color: colors.text }}>{b.patient}</Text>
-                    <Badge label={isPaid ? 'Paid' : 'Pending'} tone={isPaid ? 'success' : 'warning'} />
-                  </View>
-                  <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
-                    {b.billId} · {b.date} {b.idNumber ? `· e-ID: ${b.idNumber}` : ''}
-                  </Text>
-                  <Text style={{ fontWeight: '800', fontSize: 18, color: colors.primary, marginVertical: 6 }}>
-                    ₹{amt.toLocaleString('en-IN')}
-                  </Text>
+                  <Text style={{ fontWeight: '800', fontSize: 16, color: colors.text, marginBottom: 10 }}>Create Patient Invoice</Text>
+                  <Field label="Patient Name *" value={billForm.patient} onChangeText={(v) => setBillForm({ ...billForm, patient: v })} />
+                  <Field label="Lifeline e-ID (optional)" autoCapitalize="characters" value={billForm.idNumber} onChangeText={(v) => setBillForm({ ...billForm, idNumber: v })} />
                   <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {!isPaid && (
-                      <View style={{ flex: 1 }}>
-                        <Button title="Mark Paid" color={colors.success} onPress={() => handleMarkPaid(b)} />
-                      </View>
-                    )}
                     <View style={{ flex: 1 }}>
-                      <Button title="Receipt" color={colors.primary} onPress={() => setReceiptBill(b)} />
+                      <Field label="Consult Fee (₹)" keyboardType="numeric" value={billForm.consultFee} onChangeText={(v) => setBillForm({ ...billForm, consultFee: v })} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Field label="Ward / IPD (₹)" keyboardType="numeric" value={billForm.wardFee} onChangeText={(v) => setBillForm({ ...billForm, wardFee: v })} />
                     </View>
                   </View>
+                  <Field label="Discount (₹)" keyboardType="numeric" value={billForm.discount} onChangeText={(v) => setBillForm({ ...billForm, discount: v })} />
+                  <Button title="Generate Invoice" color={colors.teal} onPress={handleCreateBill} />
                 </Card>
-              </StaggerCard>
-            );
-          })}
+              </FadeInView>
+            </View>
+
+            <View style={{ flex: 1.35 }}>
+              {bills.length === 0 ? (
+                <Card><Text style={{ color: colors.muted }}>No invoices yet. Create one on the left.</Text></Card>
+              ) : (
+                bills.map((b, i) => {
+                  const isPaid = String(b.status).toUpperCase() === 'PAID';
+                  const amt = Number(b.total || (Number(b.consultFee || 0) + Number(b.wardFee || 0) - Number(b.discount || 0)));
+                  return (
+                    <StaggerCard key={b.billId || i} index={i}>
+                      <Card>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Text style={{ fontWeight: '800', fontSize: 15, color: colors.text }}>{b.patient}</Text>
+                          <Badge label={isPaid ? 'Paid' : 'Pending'} tone={isPaid ? 'success' : 'warning'} />
+                        </View>
+                        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
+                          {b.billId} · {b.date} {b.idNumber ? `· e-ID: ${b.idNumber}` : ''}
+                        </Text>
+                        <Text style={{ fontWeight: '800', fontSize: 18, color: colors.primary, marginVertical: 6 }}>
+                          ₹{amt.toLocaleString('en-IN')}
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          {!isPaid && (
+                            <View style={{ flex: 1 }}>
+                              <Button title="Mark Paid" color={colors.success} onPress={() => handleMarkPaid(b)} />
+                            </View>
+                          )}
+                          <View style={{ flex: 1 }}>
+                            <Button title="Receipt" color={colors.primary} onPress={() => setReceiptBill(b)} />
+                          </View>
+                        </View>
+                      </Card>
+                    </StaggerCard>
+                  );
+                })
+              )}
+            </View>
+          </ResponsiveRow>
         </View>
       )}
 
       {tab === 'preauth' && (
-        <View>
-          <FadeInView>
-            <Card>
-              <Text style={{ fontWeight: '800', fontSize: 16, color: colors.text, marginBottom: 10 }}>
-                IRDAI / PM-JAY / Mediclaim Pre-Auth
-              </Text>
-              <Field label="Patient Name *" value={paForm.patient} onChangeText={(v) => setPaForm({ ...paForm, patient: v })} />
-              <Field label="Lifeline e-ID" autoCapitalize="characters" value={paForm.idNumber} onChangeText={(v) => setPaForm({ ...paForm, idNumber: v })} />
-              <Field label="TPA / Insurer *" placeholder="e.g. Star Health / MediAssist / PM-JAY" value={paForm.insurer} onChangeText={(v) => setPaForm({ ...paForm, insurer: v })} />
-              <Field label="Estimated Amount (₹)" keyboardType="numeric" value={paForm.estimatedAmount} onChangeText={(v) => setPaForm({ ...paForm, estimatedAmount: v })} />
-              <Button title="Submit Pre-Auth Request" onPress={handleCreatePreAuth} />
-            </Card>
-          </FadeInView>
+        <ResponsiveRow breakpoint={860} gap={16}>
+          <View style={{ flex: 1 }}>
+            <FadeInView>
+              <Card>
+                <Text style={{ fontWeight: '800', fontSize: 16, color: colors.text, marginBottom: 10 }}>
+                  IRDAI / PM-JAY / Mediclaim Pre-Auth
+                </Text>
+                <Field label="Patient Name *" value={paForm.patient} onChangeText={(v) => setPaForm({ ...paForm, patient: v })} />
+                <Field label="Lifeline e-ID" autoCapitalize="characters" value={paForm.idNumber} onChangeText={(v) => setPaForm({ ...paForm, idNumber: v })} />
+                <Field label="TPA / Insurer *" placeholder="e.g. Star Health / MediAssist / PM-JAY" value={paForm.insurer} onChangeText={(v) => setPaForm({ ...paForm, insurer: v })} />
+                <Field label="Estimated Amount (₹)" keyboardType="numeric" value={paForm.estimatedAmount} onChangeText={(v) => setPaForm({ ...paForm, estimatedAmount: v })} />
+                <Button title="Submit Pre-Auth Request" onPress={handleCreatePreAuth} />
+              </Card>
+            </FadeInView>
+          </View>
 
-          {preAuths.map((c, i) => {
-            const tone = c.status === 'Approved' ? 'success' : c.status === 'Rejected' ? 'danger' : 'warning';
-            return (
-              <StaggerCard key={c.claimId || i} index={i}>
-                <Card>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ fontWeight: '800', color: colors.text }}>{c.patient}</Text>
-                    <Badge label={c.status} tone={tone} />
-                  </View>
-                  <Text style={{ color: colors.muted, fontSize: 13, marginTop: 3 }}>
-                    {c.insurer} · {c.claimId} {c.idNumber ? `· ${c.idNumber}` : ''}
-                  </Text>
-                  <Text style={{ color: colors.text, fontWeight: '700', marginTop: 6 }}>
-                    Est: ₹{Number(c.estimatedAmount || 0).toLocaleString('en-IN')} · Approved: ₹{Number(c.approvedAmount || 0).toLocaleString('en-IN')}
-                  </Text>
-                  {c.status !== 'Approved' && (
-                    <Button title="Mark Approved" color={colors.success} style={{ marginTop: 8 }} onPress={() => handlePreAuthApprove(c)} />
-                  )}
-                </Card>
-              </StaggerCard>
-            );
-          })}
-        </View>
+          <View style={{ flex: 1.35 }}>
+            {preAuths.length === 0 ? (
+              <Card><Text style={{ color: colors.muted }}>No TPA Pre-Auth requests yet.</Text></Card>
+            ) : (
+              preAuths.map((c, i) => {
+                const tone = c.status === 'Approved' ? 'success' : c.status === 'Rejected' ? 'danger' : 'warning';
+                return (
+                  <StaggerCard key={c.claimId || i} index={i}>
+                    <Card>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ fontWeight: '800', color: colors.text }}>{c.patient}</Text>
+                        <Badge label={c.status} tone={tone} />
+                      </View>
+                      <Text style={{ color: colors.muted, fontSize: 13, marginTop: 3 }}>
+                        {c.insurer} · {c.claimId} {c.idNumber ? `· ${c.idNumber}` : ''}
+                      </Text>
+                      <Text style={{ color: colors.text, fontWeight: '700', marginTop: 6 }}>
+                        Est: ₹{Number(c.estimatedAmount || 0).toLocaleString('en-IN')} · Approved: ₹{Number(c.approvedAmount || 0).toLocaleString('en-IN')}
+                      </Text>
+                      {c.status !== 'Approved' && (
+                        <Button title="Mark Approved" color={colors.success} style={{ marginTop: 8 }} onPress={() => handlePreAuthApprove(c)} />
+                      )}
+                    </Card>
+                  </StaggerCard>
+                );
+              })
+            )}
+          </View>
+        </ResponsiveRow>
       )}
 
       {tab === 'audit' && (
@@ -280,11 +295,11 @@ export default function BillingScreen() {
         </View>
       )}
 
-      {/* Printable Discharge / Payment Receipt Modal */}
+      {/* Centered Printable Receipt Modal */}
       <Modal visible={!!receiptBill} transparent animationType="fade" onRequestClose={() => setReceiptBill(null)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 16 }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
           {receiptBill && (
-            <Card style={{ padding: 20 }}>
+            <Card style={{ padding: 22, width: '100%', maxWidth: 500 }}>
               <Banner height={54} style={{ marginBottom: 12 }} />
               <Text style={{ fontWeight: '800', fontSize: 18, color: colors.text, textAlign: 'center' }}>PAYMENT RECEIPT</Text>
               <Text style={{ color: colors.muted, textAlign: 'center', fontSize: 12, marginBottom: 14 }}>
@@ -310,6 +325,6 @@ export default function BillingScreen() {
           )}
         </View>
       </Modal>
-    </ScrollView>
+    </PageScroll>
   );
 }

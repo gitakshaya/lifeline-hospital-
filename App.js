@@ -1,7 +1,8 @@
 import React from 'react';
+import { View, Text, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, BottomTabBar } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ThemeProvider, useTheme, BRAND } from './src/theme';
 import HomeScreen from './src/screens/HomeScreen';
@@ -17,10 +18,84 @@ import IdCardScreen from './src/screens/IdCardScreen';
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
+function ResponsiveTabBar(props) {
+  const { width } = useWindowDimensions();
+  const { colors } = useTheme();
+  const isDesktop = width >= 900;
+
+  if (!isDesktop) {
+    return <BottomTabBar {...props} />;
+  }
+
+  return (
+    <View
+      style={{
+        backgroundColor: colors.card,
+        borderTopWidth: 1,
+        borderTopColor: colors.border,
+        alignItems: 'center',
+        paddingVertical: 8,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          width: '100%',
+          maxWidth: 860,
+          justifyContent: 'space-around',
+          alignItems: 'center',
+          paddingHorizontal: 16,
+        }}
+      >
+        {props.state.routes.map((route, index) => {
+          const { options } = props.descriptors[route.key];
+          const label = options.tabBarLabel ?? options.title ?? route.name;
+          const isFocused = props.state.index === index;
+
+          const onPress = () => {
+            const event = props.navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              props.navigation.navigate(route.name);
+            }
+          };
+
+          return (
+            <TouchableOpacity
+              key={route.key}
+              onPress={onPress}
+              style={{
+                paddingVertical: 10,
+                paddingHorizontal: 18,
+                borderRadius: 10,
+                backgroundColor: isFocused ? (colors.dark ? colors.chip : '#FDECEC') : 'transparent',
+              }}
+            >
+              <Text
+                style={{
+                  color: isFocused ? (colors.dark ? colors.primary : BRAND.red) : colors.muted,
+                  fontWeight: isFocused ? '800' : '600',
+                  fontSize: 14,
+                }}
+              >
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 function Tabs() {
   const { colors } = useTheme();
   return (
     <Tab.Navigator
+      tabBar={(props) => <ResponsiveTabBar {...props} />}
       screenOptions={{
         tabBarActiveTintColor: colors.dark ? colors.primary : BRAND.red,
         tabBarInactiveTintColor: colors.muted,

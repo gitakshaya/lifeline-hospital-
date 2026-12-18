@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ScrollView, Text, View, Image, Platform } from 'react-native';
+import { Text, View, Image, Platform } from 'react-native';
 import { openCheckout } from '../razorpay';
 import { buildUpiUri, getUpiQrImageUrl, openUpiApp, openPhonePeCheckout } from '../phonepe';
 import { notify } from '../notify';
 import { Button, Card, Field, Segment, Badge } from '../components';
 import { FadeInView } from '../animations';
+import { PageScroll, ResponsiveRow } from '../responsive';
 import { HOSPITAL, DEFAULT_PAYMENT_METHOD } from '../config';
 import { useTheme, BRAND } from '../theme';
 import {
@@ -32,11 +33,8 @@ export default function PaymentScreen({ navigation, route }) {
   const [applied, setApplied] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  // Direct UPI state
   const [upiOrder, setUpiOrder] = useState(null);
   const [utr, setUtr] = useState('');
-
-  // PhonePe PG state
   const [pgTxnId, setPgTxnId] = useState('');
 
   const total = applied ? applied.final : plan.price;
@@ -53,7 +51,6 @@ export default function PaymentScreen({ navigation, route }) {
     }
   }
 
-  // 1) Zero-Cost Direct UPI / PhonePe Intent & Dynamic QR
   async function startDirectUpi() {
     setLoading(true);
     try {
@@ -110,7 +107,6 @@ export default function PaymentScreen({ navigation, route }) {
     }
   }
 
-  // 2) PhonePe Payment Gateway (Standard Checkout)
   async function startPhonePePg() {
     setLoading(true);
     try {
@@ -141,7 +137,6 @@ export default function PaymentScreen({ navigation, route }) {
     }
   }
 
-  // 3) Razorpay optional fallback
   async function payRazorpay() {
     setLoading(true);
     try {
@@ -172,100 +167,108 @@ export default function PaymentScreen({ navigation, route }) {
   }
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
-      <FadeInView>
-        <Card>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ fontWeight: '800', fontSize: 18, color: colors.text }}>{plan.name}</Text>
-            <Badge label={`e-ID: ${idNumber}`} tone="info" />
-          </View>
-          <Text style={{ color: colors.muted, marginTop: 6 }}>Plan Price: ₹{plan.price}</Text>
-          {applied && (
-            <Text style={{ color: isDark ? '#4ADE80' : '#15803D', fontWeight: '600' }}>
-              Discount ({applied.code}): -₹{applied.discount}
-            </Text>
-          )}
-          <Text style={{ fontWeight: '800', fontSize: 22, marginTop: 8, color: colors.text }}>
-            Payable Total: ₹{total}
-          </Text>
-        </Card>
-      </FadeInView>
-
-      <FadeInView delay={80}>
-        <Card>
-          <Field label="Discount / Promo Code" autoCapitalize="characters" placeholder="e.g. WELCOME10" value={code} onChangeText={setCode} />
-          <Button title="Apply Discount Code" color="#475569" onPress={applyDiscount} />
-        </Card>
-      </FadeInView>
-
-      <FadeInView delay={140}>
-        <Card>
-          <Segment label="Select Payment Gateway" options={GATEWAYS} value={method} onChange={setMethod} />
-
-          {method === 'upi_direct' && (
-            <View>
-              <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 10 }}>
-                Pay directly to <Text style={{ fontWeight: '700', color: colors.text }}>{HOSPITAL.upiId}</Text> via PhonePe, GPay, or Paytm with ₹0 transaction fee.
-              </Text>
-              {!upiOrder ? (
-                <Button title={`Pay ₹${total} via PhonePe / UPI`} color={colors.phonepe} onPress={startDirectUpi} loading={loading} />
-              ) : (
-                <View style={{ alignItems: 'center', marginTop: 6 }}>
-                  <Image
-                    source={{ uri: upiOrder.qrUrl }}
-                    style={{ width: 210, height: 210, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border }}
-                  />
-                  <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8, marginBottom: 12 }}>
-                    Scan with PhonePe / GPay / Paytm · Ref: {upiOrder.orderId}
-                  </Text>
-                  <View style={{ width: '100%' }}>
-                    <Button
-                      title="Open PhonePe / UPI App"
-                      color={colors.phonepe}
-                      onPress={() => openUpiApp({
-                        vpa: HOSPITAL.upiId,
-                        payeeName: HOSPITAL.upiPayeeName,
-                        amount: upiOrder.amount,
-                        note: `${plan.name} (${idNumber})`,
-                        txnRef: upiOrder.orderId,
-                      }).catch((e) => notify('Open UPI', e.message))}
-                    />
-                    <Field
-                      label="Enter 12-Digit UTR / UPI Ref No. *"
-                      placeholder="e.g. 432198765432"
-                      value={utr}
-                      onChangeText={setUtr}
-                    />
-                    <Button title="Confirm Payment & Unlock e-ID" color={colors.success} onPress={confirmDirectUpi} loading={loading} />
-                  </View>
-                </View>
+    <PageScroll maxWidth={960} keyboardShouldPersistTaps="handled">
+      <ResponsiveRow breakpoint={820} gap={16}>
+        {/* Left: Order summary + discount */}
+        <View style={{ flex: 1 }}>
+          <FadeInView>
+            <Card>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <Text style={{ fontWeight: '800', fontSize: 18, color: colors.text }}>{plan.name}</Text>
+                <Badge label={`e-ID: ${idNumber}`} tone="info" />
+              </View>
+              <Text style={{ color: colors.muted, marginTop: 6 }}>Plan Price: ₹{plan.price}</Text>
+              {applied && (
+                <Text style={{ color: isDark ? '#4ADE80' : '#15803D', fontWeight: '600' }}>
+                  Discount ({applied.code}): -₹{applied.discount}
+                </Text>
               )}
-            </View>
-          )}
-
-          {method === 'phonepe_pg' && (
-            <View>
-              <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 10 }}>
-                Uses PhonePe Business Payment Gateway (0% promotional fee, zero setup/AMC). Requires PhonePe Merchant ID & Salt Key in Apps Script Properties.
+              <Text style={{ fontWeight: '800', fontSize: 22, marginTop: 8, color: colors.text }}>
+                Payable Total: ₹{total}
               </Text>
-              {!pgTxnId ? (
-                <Button title={`Checkout ₹${total} with PhonePe PG`} color={colors.phonepe} onPress={startPhonePePg} loading={loading} />
-              ) : (
+            </Card>
+          </FadeInView>
+
+          <FadeInView delay={80}>
+            <Card>
+              <Field label="Discount / Promo Code" autoCapitalize="characters" placeholder="e.g. WELCOME10" value={code} onChangeText={setCode} />
+              <Button title="Apply Discount Code" color="#475569" onPress={applyDiscount} />
+            </Card>
+          </FadeInView>
+        </View>
+
+        {/* Right: Payment gateway */}
+        <View style={{ flex: 1.25 }}>
+          <FadeInView delay={120}>
+            <Card>
+              <Segment label="Select Payment Gateway" options={GATEWAYS} value={method} onChange={setMethod} />
+
+              {method === 'upi_direct' && (
                 <View>
-                  <Text style={{ color: colors.text, fontWeight: '600', marginBottom: 8 }}>
-                    Transaction ID: {pgTxnId}
+                  <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 10 }}>
+                    Pay directly to <Text style={{ fontWeight: '700', color: colors.text }}>{HOSPITAL.upiId}</Text> via PhonePe, GPay, or Paytm with ₹0 transaction fee.
                   </Text>
-                  <Button title="Verify PhonePe Payment Status" color={colors.success} onPress={verifyPhonePePg} loading={loading} />
+                  {!upiOrder ? (
+                    <Button title={`Pay ₹${total} via PhonePe / UPI`} color={colors.phonepe} onPress={startDirectUpi} loading={loading} />
+                  ) : (
+                    <View style={{ alignItems: 'center', marginTop: 6 }}>
+                      <Image
+                        source={{ uri: upiOrder.qrUrl }}
+                        style={{ width: 210, height: 210, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border }}
+                      />
+                      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8, marginBottom: 12 }}>
+                        Scan with PhonePe / GPay / Paytm · Ref: {upiOrder.orderId}
+                      </Text>
+                      <View style={{ width: '100%' }}>
+                        <Button
+                          title="Open PhonePe / UPI App"
+                          color={colors.phonepe}
+                          onPress={() => openUpiApp({
+                            vpa: HOSPITAL.upiId,
+                            payeeName: HOSPITAL.upiPayeeName,
+                            amount: upiOrder.amount,
+                            note: `${plan.name} (${idNumber})`,
+                            txnRef: upiOrder.orderId,
+                          }).catch((e) => notify('Open UPI', e.message))}
+                        />
+                        <Field
+                          label="Enter 12-Digit UTR / UPI Ref No. *"
+                          placeholder="e.g. 432198765432"
+                          value={utr}
+                          onChangeText={setUtr}
+                        />
+                        <Button title="Confirm Payment & Unlock e-ID" color={colors.success} onPress={confirmDirectUpi} loading={loading} />
+                      </View>
+                    </View>
+                  )}
                 </View>
               )}
-            </View>
-          )}
 
-          {method === 'razorpay' && (
-            <Button title={`Pay ₹${total} via Razorpay`} onPress={payRazorpay} loading={loading} />
-          )}
-        </Card>
-      </FadeInView>
-    </ScrollView>
+              {method === 'phonepe_pg' && (
+                <View>
+                  <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 10 }}>
+                    Uses PhonePe Business Payment Gateway (0% promotional fee, zero setup/AMC). Requires PhonePe Merchant ID & Salt Key in Apps Script Properties.
+                  </Text>
+                  {!pgTxnId ? (
+                    <Button title={`Checkout ₹${total} with PhonePe PG`} color={colors.phonepe} onPress={startPhonePePg} loading={loading} />
+                  ) : (
+                    <View>
+                      <Text style={{ color: colors.text, fontWeight: '600', marginBottom: 8 }}>
+                        Transaction ID: {pgTxnId}
+                      </Text>
+                      <Button title="Verify PhonePe Payment Status" color={colors.success} onPress={verifyPhonePePg} loading={loading} />
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {method === 'razorpay' && (
+                <Button title={`Pay ₹${total} via Razorpay`} onPress={payRazorpay} loading={loading} />
+              )}
+            </Card>
+          </FadeInView>
+        </View>
+      </ResponsiveRow>
+    </PageScroll>
   );
 }
