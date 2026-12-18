@@ -7,6 +7,7 @@ import { ThemeProvider, useTheme, BRAND } from './src/theme';
 import HomeScreen from './src/screens/HomeScreen';
 import FacilitiesScreen from './src/screens/FacilitiesScreen';
 import PlansScreen from './src/screens/PlansScreen';
+import BillingScreen from './src/screens/BillingScreen';
 import ReviewsScreen from './src/screens/ReviewsScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
@@ -22,6 +23,7 @@ function Tabs() {
     <Tab.Navigator
       screenOptions={{
         tabBarActiveTintColor: colors.dark ? colors.primary : BRAND.red,
+        tabBarInactiveTintColor: colors.muted,
         tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
         headerStyle: { backgroundColor: BRAND.navy },
         headerTintColor: '#fff',
@@ -30,6 +32,7 @@ function Tabs() {
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Lifeline' }} />
       <Tab.Screen name="Facilities" component={FacilitiesScreen} />
       <Tab.Screen name="Plans" component={PlansScreen} />
+      <Tab.Screen name="Billing" component={BillingScreen} options={{ title: 'Billing & TPA' }} />
       <Tab.Screen name="Reviews" component={ReviewsScreen} />
       <Tab.Screen name="Theme" component={SettingsScreen} />
     </Tab.Navigator>

@@ -1,38 +1,48 @@
 /**
- * Google Apps Script backend. Deploy as: Web app, Execute as "Me", Access "Anyone".
+ * Google Apps Script backend for Lifeline Hospital (v2).
+ * Deploy as: Web app, Execute as "Me", Access "Anyone".
  *
- * EASY SETUP: open your Google Sheet > Extensions > Apps Script, paste this file, choose
- * "setupSheet" in the function dropdown and press Run. It creates every tab with headers, sample rows,
- * a Drive folder for photos and the TOKEN / SHEET_ID / salt properties. Then add the Razorpay and Places keys.
- * Script Properties to set (Project Settings > Script properties):
- *   TOKEN               shared secret, same as API_TOKEN in src/config.js
- *   SHEET_ID            ID of your Google Sheet
- *   DRIVE_FOLDER_ID     Drive folder for customer photos
- *   RAZORPAY_KEY_ID     rzp_test_... / rzp_live_...
- *   RAZORPAY_SECRET     Razorpay key secret (never put this in the app)
- *   PLACES_API_KEY      Google Places API (New) key
- *   PLACE_ID            your hospital's Google Place ID
- *   AADHAAR_SALT        any long random string
- *   STORE_FULL_AADHAAR  "false" (default, stores masked + hash) or "true"
+ * EASY SETUP / UPGRADE:
+ * Open your Google Sheet > Extensions > Apps Script, replace Code.gs with this file,
+ * select "setupSheet" in the dropdown and press Run.
+ * Safe to re-run on an existing sheet: it only adds any missing tabs (Bills, PreAuths, AuditLog)
+ * and missing Script Properties without deleting existing data.
  *
- * Sheet tabs (row 1 = headers):
- *   Facilities: name | description
- *   Plans:      id | name | price | cover | benefits
- *   Gallery:    url
- *   Discounts:  code | type (PERCENT or FLAT) | value | minAmount | expiry (yyyy-mm-dd) | active (TRUE/FALSE) | maxUses | used
- *   Customers:  customerId | idNumber | createdAt | name | phone | email | address | dob | age | ageCode | patientType | cardType | aadhaarMasked | aadhaarHash | aadhaarFull | pan | photoUrl | planId | paymentStatus
- *   Payments:   timestamp | customerId | planId | discountCode | amount | orderId | paymentId | status
+ * Script Properties (Project Settings > Script properties):
+ *   TOKEN                 shared secret (matches API_TOKEN in src/config.js)
+ *   SHEET_ID              Google Sheet ID
+ *   DRIVE_FOLDER_ID       Drive folder for customer photos
+ *   PHONEPE_MERCHANT_ID   PhonePe Business Merchant ID (for PhonePe PG)
+ *   PHONEPE_SALT_KEY      PhonePe Salt Key (never put in the frontend app)
+ *   PHONEPE_SALT_INDEX    usually "1"
+ *   PHONEPE_ENV           "SANDBOX" or "PROD"
+ *   RAZORPAY_KEY_ID       optional Razorpay fallback
+ *   RAZORPAY_SECRET       optional Razorpay secret
+ *   PLACES_API_KEY        Google Places API (New) key
+ *   PLACE_ID              Hospital Google Place ID
+ *   AADHAAR_SALT          random string for hashing Aadhaar
+ *   STORE_FULL_AADHAAR    "false" (default) or "true"
  */
 
 function P(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function sheet(name) { return SpreadsheetApp.openById(P('SHEET_ID')).getSheetByName(name); }
 
 function rows(name) {
-  const v = sheet(name).getDataRange().getValues();
+  const sh = sheet(name);
+  if (!sh) return [];
+  const v = sh.getDataRange().getValues();
+  if (v.length < 2) return [];
   const h = v.shift();
   return v.filter(r => r.join('') !== '').map(r => {
     const o = {}; h.forEach((k, i) => o[k] = r[i]); return o;
   });
+}
+
+function logAudit(moduleName, actionText, actor) {
+  try {
+    const sh = sheet('AuditLog');
+    if (sh) sh.appendRow([new Date(), actor || 'App', moduleName, actionText]);
+  } catch (e) {}
 }
 
 function doPost(e) {
@@ -45,11 +55,32 @@ function doPost(e) {
       getFacilities: () => rows('Facilities'),
       getPlans: () => rows('Plans'),
       getGallery: () => rows('Gallery'),
-      getReviews, validateDiscount: () => validateDiscount(req.code, Number(req.amount)),
-      createOrder: () => createOrder(req),
-      confirmPayment: () => confirmPayment(req),
+      getReviews: () => getReviews(),
+      validateDiscount: () => validateDiscount(req.code, Number(req.amount)),
       registerCustomer: () => registerCustomer(req.customer),
       getIdCard: () => getIdCard(req.idNumber),
+
+      // Zero-cost Direct UPI / PhonePe Intent
+      createUpiOrder: () => createUpiOrder(req),
+      submitUpiPayment: () => submitUpiPayment(req),
+      verifyUpiPayment: () => verifyUpiPayment(req.paymentId),
+
+      // PhonePe Business Payment Gateway (Standard Checkout)
+      createPhonePeOrder: () => createPhonePeOrder(req),
+      checkPhonePeStatus: () => checkPhonePeStatus(req),
+
+      // Optional Razorpay fallback
+      createOrder: () => createOrder(req),
+      confirmPayment: () => confirmPayment(req),
+
+      // Hospital Manager models: Billing, TPA Pre-Auth & Audit Trail
+      getBills: () => rows('Bills').reverse(),
+      saveBill: () => saveBill(req.bill),
+      markBillPaid: () => markBillPaid(req.billId, req.paymentRef),
+      getPreAuths: () => rows('PreAuths').reverse(),
+      savePreAuth: () => savePreAuth(req.claim),
+      updatePreAuthStatus: () => updatePreAuthStatus(req.claimId, req.status, req.approvedAmount),
+      getAuditLogs: () => rows('AuditLog').reverse().slice(0, 100),
     }[req.action];
     if (!h) return out(false, 'Unknown action');
     return out(true, h());
@@ -112,13 +143,147 @@ function validateDiscount(code, amount) {
   return { discount: d.discount, final: d.final };
 }
 
-/* ---------- Payments (Razorpay) ---------- */
 function planById(id) {
   const p = rows('Plans').filter(x => String(x.id) === String(id))[0];
   if (!p) throw new Error('Plan not found');
   return p;
 }
 
+function markCustomerPaymentStatus(customerId, status) {
+  const sh = sheet('Customers');
+  const v = sh.getDataRange().getValues();
+  const h = v[0];
+  for (let i = 1; i < v.length; i++) {
+    if (v[i][h.indexOf('customerId')] === customerId) {
+      sh.getRange(i + 1, h.indexOf('paymentStatus') + 1).setValue(status);
+      break;
+    }
+  }
+}
+
+/* ---------- 1) Zero-Cost Direct UPI / PhonePe Intent ---------- */
+function createUpiOrder(req) {
+  const plan = planById(req.planId);
+  const d = findDiscount(req.code, Number(plan.price));
+  const orderId = 'UPI' + Date.now().toString().slice(-8);
+  return { orderId: orderId, amount: d.final, discount: d.discount };
+}
+
+function submitUpiPayment(req) {
+  const plan = planById(req.planId);
+  const d = findDiscount(req.discountCode, Number(plan.price));
+  sheet('Payments').appendRow([
+    new Date(), req.customerId, req.planId, req.discountCode || '', d.final,
+    req.orderId, 'UTR:' + req.utr, 'PENDING_VERIFICATION',
+  ]);
+  if (req.discountCode && d.row) sheet('Discounts').getRange(d.row, d.usedCol).setValue(d.used + 1);
+  markCustomerPaymentStatus(req.customerId, 'UPI_SUBMITTED');
+
+  // Auto-create an invoice record in Bills tab
+  if (sheet('Bills')) {
+    sheet('Bills').appendRow([
+      req.orderId, fmtDate(new Date()), 'Plan: ' + plan.name, req.idNumber || req.customerId,
+      d.final, 0, d.discount, d.final, 'Pending', 'UTR:' + req.utr,
+    ]);
+  }
+  logAudit('Payments', 'Submitted zero-fee UPI UTR ' + req.utr + ' for Rs ' + d.final, 'Patient');
+  return { status: 'PENDING_VERIFICATION' };
+}
+
+function verifyUpiPayment(paymentId) {
+  const sh = sheet('Payments');
+  const v = sh.getDataRange().getValues();
+  const h = v[0];
+  for (let i = 1; i < v.length; i++) {
+    if (String(v[i][h.indexOf('paymentId')]) === String(paymentId)) {
+      sh.getRange(i + 1, h.indexOf('status') + 1).setValue('PAID');
+      markCustomerPaymentStatus(v[i][h.indexOf('customerId')], 'PAID');
+      logAudit('Payments', 'Verified UPI payment ' + paymentId, 'Billing Staff');
+      return { status: 'PAID' };
+    }
+  }
+  throw new Error('Payment record not found');
+}
+
+/* ---------- 2) PhonePe Business Payment Gateway (Standard Checkout) ---------- */
+function phonePeBaseUrl() {
+  return (P('PHONEPE_ENV') || 'SANDBOX').toUpperCase() === 'PROD'
+    ? 'https://api.phonepe.com/apis/hermes'
+    : 'https://api-preprod.phonepe.com/apis/pg-sandbox';
+}
+
+function sha256Hex(str) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, str)
+    .map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('');
+}
+
+function createPhonePeOrder(req) {
+  const merchantId = P('PHONEPE_MERCHANT_ID');
+  const saltKey = P('PHONEPE_SALT_KEY');
+  const saltIndex = P('PHONEPE_SALT_INDEX') || '1';
+  if (!merchantId || merchantId === 'PASTE_HERE' || !saltKey || saltKey === 'PASTE_HERE') {
+    throw new Error('PhonePe PG credentials not configured in Script Properties. Use Direct UPI (₹0 Fee) or add PHONEPE_MERCHANT_ID & PHONEPE_SALT_KEY.');
+  }
+  const plan = planById(req.planId);
+  const d = findDiscount(req.code, Number(plan.price));
+  const merchantTxnId = 'LH' + Date.now() + Math.floor(Math.random() * 1000);
+
+  const payloadObj = {
+    merchantId: merchantId,
+    merchantTransactionId: merchantTxnId,
+    merchantUserId: String(req.customerId).slice(0, 36),
+    amount: Math.round(d.final * 100),
+    redirectUrl: req.redirectUrl || 'https://lifelinehospital.local/paid',
+    redirectMode: 'REDIRECT',
+    paymentInstrument: { type: 'PAY_PAGE' },
+  };
+
+  const base64Payload = Utilities.base64Encode(JSON.stringify(payloadObj));
+  const xVerify = sha256Hex(base64Payload + '/pg/v1/pay' + saltKey) + '###' + saltIndex;
+
+  const res = UrlFetchApp.fetch(phonePeBaseUrl() + '/pg/v1/pay', {
+    method: 'post',
+    contentType: 'application/json',
+    muteHttpExceptions: true,
+    headers: { 'X-VERIFY': xVerify },
+    payload: JSON.stringify({ request: base64Payload }),
+  });
+  const j = JSON.parse(res.getContentText());
+  if (!j.success) throw new Error(j.message || 'PhonePe order creation failed');
+  const url = j.data && j.data.instrumentResponse && j.data.instrumentResponse.redirectInfo && j.data.instrumentResponse.redirectInfo.url;
+  logAudit('Payments', 'Initiated PhonePe PG order ' + merchantTxnId + ' for Rs ' + d.final, 'Patient');
+  return { merchantTransactionId: merchantTxnId, paymentUrl: url, amount: d.final };
+}
+
+function checkPhonePeStatus(req) {
+  const merchantId = P('PHONEPE_MERCHANT_ID');
+  const saltKey = P('PHONEPE_SALT_KEY');
+  const saltIndex = P('PHONEPE_SALT_INDEX') || '1';
+  const path = '/pg/v1/status/' + merchantId + '/' + req.merchantTransactionId;
+  const xVerify = sha256Hex(path + saltKey) + '###' + saltIndex;
+
+  const res = UrlFetchApp.fetch(phonePeBaseUrl() + path, {
+    method: 'get',
+    muteHttpExceptions: true,
+    headers: { 'Content-Type': 'application/json', 'X-VERIFY': xVerify, 'X-MERCHANT-ID': merchantId },
+  });
+  const j = JSON.parse(res.getContentText());
+  if (j.success && j.code === 'PAYMENT_SUCCESS') {
+    const plan = planById(req.planId);
+    const d = findDiscount(req.discountCode, Number(plan.price));
+    sheet('Payments').appendRow([
+      new Date(), req.customerId, req.planId, req.discountCode || '', d.final,
+      req.merchantTransactionId, (j.data && j.data.transactionId) || 'PHONEPE', 'PAID',
+    ]);
+    if (req.discountCode && d.row) sheet('Discounts').getRange(d.row, d.usedCol).setValue(d.used + 1);
+    markCustomerPaymentStatus(req.customerId, 'PAID');
+    logAudit('Payments', 'Confirmed PhonePe PG payment ' + req.merchantTransactionId, 'PhonePe');
+    return { status: 'PAID' };
+  }
+  return { status: j.code || 'PENDING' };
+}
+
+/* ---------- 3) Optional Razorpay Fallback ---------- */
 function createOrder(req) {
   const plan = planById(req.planId);
   const d = findDiscount(req.code, Number(plan.price));
@@ -144,23 +309,68 @@ function confirmPayment(req) {
   const d = findDiscount(req.discountCode, Number(plan.price));
   sheet('Payments').appendRow([new Date(), req.customerId, req.planId, req.discountCode || '', d.final, req.orderId, req.paymentId, 'PAID']);
   if (req.discountCode && d.row) sheet('Discounts').getRange(d.row, d.usedCol).setValue(d.used + 1);
+  markCustomerPaymentStatus(req.customerId, 'PAID');
+  logAudit('Payments', 'Confirmed Razorpay payment ' + req.paymentId, 'Razorpay');
+  return { status: 'PAID' };
+}
 
-  const sh = sheet('Customers');
+/* ---------- Billing & TPA Pre-Auth (ported from Hospital Manager) ---------- */
+function saveBill(b) {
+  const sh = sheet('Bills');
+  if (!sh) throw new Error('Bills tab missing. Run setupSheet() once in Apps Script.');
+  sh.appendRow([
+    b.billId, b.date || fmtDate(new Date()), b.patient, b.idNumber || '',
+    Number(b.consultFee || 0), Number(b.wardFee || 0), Number(b.discount || 0),
+    Number(b.total || 0), b.status || 'Pending', b.paymentRef || '',
+  ]);
+  logAudit('Billing', 'Created invoice ' + b.billId + ' for ' + b.patient + ' (Rs ' + b.total + ')', 'Billing');
+  return { billId: b.billId };
+}
+
+function markBillPaid(billId, paymentRef) {
+  const sh = sheet('Bills');
   const v = sh.getDataRange().getValues();
   const h = v[0];
   for (let i = 1; i < v.length; i++) {
-    if (v[i][h.indexOf('customerId')] === req.customerId) {
-      sh.getRange(i + 1, h.indexOf('paymentStatus') + 1).setValue('PAID');
-      break;
+    if (String(v[i][h.indexOf('billId')]) === String(billId)) {
+      sh.getRange(i + 1, h.indexOf('status') + 1).setValue('Paid');
+      if (paymentRef) sh.getRange(i + 1, h.indexOf('paymentRef') + 1).setValue(paymentRef);
+      logAudit('Billing', 'Marked invoice ' + billId + ' as Paid', 'Billing');
+      return { status: 'Paid' };
     }
   }
-  return { status: 'PAID' };
+  throw new Error('Invoice not found');
+}
+
+function savePreAuth(c) {
+  const sh = sheet('PreAuths');
+  if (!sh) throw new Error('PreAuths tab missing. Run setupSheet() once in Apps Script.');
+  sh.appendRow([
+    c.claimId, c.date || fmtDate(new Date()), c.patient, c.idNumber || '',
+    c.insurer, Number(c.estimatedAmount || 0), Number(c.approvedAmount || 0), c.status || 'Submitted',
+  ]);
+  logAudit('TPA Pre-Auth', 'Submitted claim ' + c.claimId + ' (' + c.insurer + ') for ' + c.patient, 'Billing');
+  return { claimId: c.claimId };
+}
+
+function updatePreAuthStatus(claimId, status, approvedAmount) {
+  const sh = sheet('PreAuths');
+  const v = sh.getDataRange().getValues();
+  const h = v[0];
+  for (let i = 1; i < v.length; i++) {
+    if (String(v[i][h.indexOf('claimId')]) === String(claimId)) {
+      sh.getRange(i + 1, h.indexOf('status') + 1).setValue(status);
+      if (approvedAmount !== undefined) sh.getRange(i + 1, h.indexOf('approvedAmount') + 1).setValue(Number(approvedAmount));
+      logAudit('TPA Pre-Auth', 'Updated claim ' + claimId + ' to ' + status, 'Billing');
+      return { status: status };
+    }
+  }
+  throw new Error('Pre-Auth claim not found');
 }
 
 /* ---------- Customers & e-ID ---------- */
 function ageCode(age) { return age < 21 ? 'S' : (age <= 60 ? 'A' : 'E'); }
 
-// Format: [N|O][I|M][S|A|E][YYYY][MM][5 random digits]  e.g. NIA20261148392
 function makeIdNumber(c, existing) {
   const now = new Date();
   const ym = Utilities.formatDate(now, 'Asia/Kolkata', 'yyyyMM');
@@ -190,7 +400,6 @@ function registerCustomer(c) {
   const dupe = v.slice(1).filter(r => r[h.indexOf('aadhaarHash')] === hash && r[h.indexOf('cardType')] === c.cardType)[0];
   if (dupe) return { customerId: dupe[h.indexOf('customerId')], idNumber: dupe[h.indexOf('idNumber')] };
 
-  // Photo to Drive
   let photoUrl = '';
   if (c.photoBase64) {
     const blob = Utilities.newBlob(Utilities.base64Decode(c.photoBase64), c.photoMime || 'image/jpeg', 'photo_' + Date.now() + '.jpg');
@@ -208,6 +417,7 @@ function registerCustomer(c) {
     'XXXXXXXX' + c.aadhaar.slice(-4), hash, full ? c.aadhaar : '',
     c.pan || '', photoUrl, c.planId || '', 'PENDING',
   ]);
+  logAudit('Registration', 'Registered ' + c.name + ' (e-ID: ' + idNumber + ')', 'Patient');
   return { customerId: customerId, idNumber: idNumber };
 }
 
@@ -229,7 +439,7 @@ function fmtDate(v) {
   return String(v).slice(0, 10);
 }
 
-/* ---------- One-time setup: run "setupSheet" once from the Apps Script editor ---------- */
+/* ---------- One-time / Upgrade setup ---------- */
 function setupSheet() {
   const ss = SpreadsheetApp.getActive();
   if (!ss) throw new Error('Open your Google Sheet, then Extensions > Apps Script, and run this from there.');
@@ -240,7 +450,9 @@ function setupSheet() {
   if (!cur.AADHAAR_SALT) add.AADHAAR_SALT = Utilities.getUuid() + Utilities.getUuid();
   if (!cur.STORE_FULL_AADHAAR) add.STORE_FULL_AADHAAR = 'false';
   if (!cur.DRIVE_FOLDER_ID) add.DRIVE_FOLDER_ID = DriveApp.createFolder('Lifeline Customer Photos').getId();
-  ['RAZORPAY_KEY_ID', 'RAZORPAY_SECRET', 'PLACES_API_KEY', 'PLACE_ID'].forEach(function (k) {
+  if (!cur.PHONEPE_ENV) add.PHONEPE_ENV = 'SANDBOX';
+  if (!cur.PHONEPE_SALT_INDEX) add.PHONEPE_SALT_INDEX = '1';
+  ['PHONEPE_MERCHANT_ID', 'PHONEPE_SALT_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_SECRET', 'PLACES_API_KEY', 'PLACE_ID'].forEach(function (k) {
     if (!cur[k]) add[k] = 'PASTE_HERE';
   });
   props.setProperties(add);
@@ -254,8 +466,8 @@ function setupSheet() {
       ['Pharmacy & Pathology', 'In-house pharmacy and diagnostic laboratory'],
     ] },
     Plans: { h: ['id', 'name', 'price', 'cover', 'benefits'], sample: [
-      [1, 'Basic Care', 999, 100000, 'IPD cover, free health check-up (edit these sample plans)'],
-      [2, 'Family Care', 2499, 300000, 'Cover for the family, cashless treatment (edit these sample plans)'],
+      [1, 'Basic Care', 999, 100000, 'IPD cover, free health check-up'],
+      [2, 'Family Care', 2499, 300000, 'Cover for the family, cashless treatment'],
     ] },
     Gallery: { h: ['url'], sample: [] },
     Discounts: { h: ['code', 'type', 'value', 'minAmount', 'expiry', 'active', 'maxUses', 'used'], sample: [
@@ -264,24 +476,23 @@ function setupSheet() {
     Customers: { h: ['customerId', 'idNumber', 'createdAt', 'name', 'phone', 'email', 'address', 'dob', 'age', 'ageCode',
       'patientType', 'cardType', 'aadhaarMasked', 'aadhaarHash', 'aadhaarFull', 'pan', 'photoUrl', 'planId', 'paymentStatus'], sample: [] },
     Payments: { h: ['timestamp', 'customerId', 'planId', 'discountCode', 'amount', 'orderId', 'paymentId', 'status'], sample: [] },
+    Bills: { h: ['billId', 'date', 'patient', 'idNumber', 'consultFee', 'wardFee', 'discount', 'total', 'status', 'paymentRef'], sample: [] },
+    PreAuths: { h: ['claimId', 'date', 'patient', 'idNumber', 'insurer', 'estimatedAmount', 'approvedAmount', 'status'], sample: [] },
+    AuditLog: { h: ['timestamp', 'actor', 'module', 'action'], sample: [] },
   };
 
   Object.keys(TABS).forEach(function (name) {
     const t = TABS[name];
     const sh = ss.getSheetByName(name) || ss.insertSheet(name);
     if (sh.getLastRow() === 0) {
-      sh.getRange(1, 1, 1, t.h.length).setValues([t.h]).setFontWeight('bold').setBackground('#203878').setFontColor('#ffffff');
+      sh.getRange(1, 1, 1, t.h.length).setValues([t.h]).setFontWeight('bold').setBackground('#1E3A7A').setFontColor('#ffffff');
       sh.setFrozenRows(1);
       (TEXT_COLS[name] || []).forEach(function (col) {
-        // plain-text columns keep leading zeros and stop Sheets turning dates / IDs into other types
         sh.getRange(2, t.h.indexOf(col) + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
       });
       if (t.sample.length) sh.getRange(2, 1, t.sample.length, t.h.length).setValues(t.sample);
     }
   });
-  const dflt = ss.getSheetByName('Sheet1');
-  if (dflt && ss.getSheets().length > 1 && dflt.getLastRow() === 0) ss.deleteSheet(dflt);
 
-  Logger.log('Setup done.\nTOKEN (put this in src/config.js as API_TOKEN): ' + props.getProperty('TOKEN') +
-    '\nNow open Project Settings > Script properties and replace each PASTE_HERE value, then Deploy > New deployment > Web app.');
+  Logger.log('Upgrade complete! Existing data preserved. TOKEN: ' + props.getProperty('TOKEN'));
 }

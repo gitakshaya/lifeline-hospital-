@@ -2,43 +2,63 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const KEY = 'lifeline_theme_mode_v1';
+const KEY = 'lifeline_theme_mode_v2';
 
-// Brand colours sampled from the Lifeline banner
-export const BRAND = { red: '#D81818', navy: '#203878' };
+// Centralized brand palette — edit these hex values to match any custom site palette
+export const BRAND = {
+  red: '#D81818',       // Lifeline primary crimson
+  redDark: '#B01212',
+  navy: '#1E3A7A',      // Lifeline clinical navy
+  navyDeep: '#132654',
+  teal: '#0D9488',      // Clinical accent (from Hospital Manager)
+  emerald: '#16A34A',
+  amber: '#D97706',
+  phonepe: '#5F259F',   // PhonePe brand purple
+};
 
 export const THEMES = {
   light: {
     dark: false,
-    bg: '#F5F7FA',
+    bg: '#F4F7FB',
+    surface: '#EDF2F9',
     card: '#FFFFFF',
-    text: '#1B2430',
-    muted: '#667385',
-    border: '#D9E0E7',
+    text: '#142033',
+    muted: '#5D6C82',
+    border: '#DCE4EE',
     primary: BRAND.navy,
     accent: BRAND.red,
+    teal: BRAND.teal,
+    success: BRAND.emerald,
+    warning: BRAND.amber,
+    danger: '#DC2626',
+    phonepe: BRAND.phonepe,
     input: '#FFFFFF',
-    chip: '#E3EBEF',
-    logoBg: '#F6F8F7', // matches the banner's own background
+    chip: '#E6EEF8',
+    logoBg: '#F6F8F7',
   },
   dark: {
     dark: true,
-    bg: '#0E141D',
-    card: '#182231',
-    text: '#E8EDF3',
-    muted: '#93A1B3',
-    border: '#2B3A4F',
-    primary: '#5C7CE6', // lighter navy so it stays readable on dark surfaces
+    bg: '#0B1220',
+    surface: '#111C2E',
+    card: '#162236',
+    text: '#ECF2FA',
+    muted: '#94A3B8',
+    border: '#26354D',
+    primary: '#5E84F0',
     accent: '#FF5A52',
-    input: '#121B28',
-    chip: '#243247',
+    teal: '#2DD4BF',
+    success: '#4ADE80',
+    warning: '#FBBF24',
+    danger: '#F87171',
+    phonepe: '#9B5DE5',
+    input: '#101A2B',
+    chip: '#21314A',
     logoBg: '#F6F8F7',
   },
 };
 
 const ThemeCtx = createContext(null);
 
-// mode: 'system' | 'light' | 'dark'
 export function ThemeProvider({ children }) {
   const system = useColorScheme();
   const [mode, setModeState] = useState('system');
