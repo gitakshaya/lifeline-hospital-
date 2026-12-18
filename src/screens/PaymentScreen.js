@@ -4,7 +4,7 @@ import { openCheckout } from '../razorpay';
 import { buildUpiUri, getUpiQrImageUrl, openUpiApp, openPhonePeCheckout } from '../phonepe';
 import { notify } from '../notify';
 import { Button, Card, Field, Segment, Badge } from '../components';
-import { FadeInView } from '../animations';
+import { FadeInView, ThanksPopupModal } from '../animations';
 import { PageScroll, ResponsiveRow } from '../responsive';
 import { HOSPITAL, DEFAULT_PAYMENT_METHOD } from '../config';
 import { useTheme, BRAND } from '../theme';
@@ -36,6 +36,7 @@ export default function PaymentScreen({ navigation, route }) {
   const [upiOrder, setUpiOrder] = useState(null);
   const [utr, setUtr] = useState('');
   const [pgTxnId, setPgTxnId] = useState('');
+  const [showThanks, setShowThanks] = useState(false);
 
   const total = applied ? applied.final : plan.price;
 
@@ -98,8 +99,7 @@ export default function PaymentScreen({ navigation, route }) {
         amount: upiOrder.amount,
         idNumber,
       });
-      notify('Payment Recorded', 'Your UPI payment & UTR have been saved to Lifeline records.');
-      navigation.replace('IdCard', { idNumber });
+      setShowThanks(true);
     } catch (e) {
       notify('Verification failed', e.message);
     } finally {
@@ -126,7 +126,7 @@ export default function PaymentScreen({ navigation, route }) {
     try {
       const res = await checkPhonePeStatus(pgTxnId, customerId, plan.id, applied?.code || '');
       if (res.status === 'PAID') {
-        navigation.replace('IdCard', { idNumber });
+        setShowThanks(true);
       } else {
         notify('Payment Pending', `Current status: ${res.status}. Please finish paying in PhonePe and tap verify again.`);
       }
@@ -158,7 +158,7 @@ export default function PaymentScreen({ navigation, route }) {
         paymentId: result.razorpay_payment_id,
         signature: result.razorpay_signature,
       });
-      navigation.replace('IdCard', { idNumber });
+      setShowThanks(true);
     } catch (e) {
       notify('Payment not completed', e?.description || e?.message || 'Please try again');
     } finally {
@@ -269,6 +269,15 @@ export default function PaymentScreen({ navigation, route }) {
           </FadeInView>
         </View>
       </ResponsiveRow>
+      <ThanksPopupModal
+        visible={showThanks}
+        title="Congratulations! 🎉"
+        message={`Your payment for ${plan.name} is recorded. Unlocking your Lifeline e-ID Card (${idNumber}).`}
+        onClose={() => {
+          setShowThanks(false);
+          navigation.replace('IdCard', { idNumber });
+        }}
+      />
     </PageScroll>
   );
 }

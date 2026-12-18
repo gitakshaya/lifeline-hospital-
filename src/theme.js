@@ -2,58 +2,73 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const KEY = 'lifeline_theme_mode_v2';
+const KEY = 'lifeline_theme_mode_v4';
 
-// Centralized brand palette — edit these hex values to match any custom site palette
+// Exact brand palette extracted from lifelinehospitalakola index.html (:root)
 export const BRAND = {
-  red: '#D81818',       // Lifeline primary crimson
-  redDark: '#B01212',
-  navy: '#1E3A7A',      // Lifeline clinical navy
-  navyDeep: '#132654',
-  teal: '#0D9488',      // Clinical accent (from Hospital Manager)
-  emerald: '#16A34A',
-  amber: '#D97706',
-  phonepe: '#5F259F',   // PhonePe brand purple
+  navy: '#0b3d57',       // --navy
+  navyDeep: '#082c40',   // footer / hero dark
+  heroStart: '#0a3350',  // hero gradient start
+  teal: '#0e6a8c',       // --teal (hero gradient end & accents)
+  blue: '#1b2a8a',       // --blue ("LIFE" wordmark)
+  red: '#d7141a',        // --red ("LINE" wordmark & primary CTA)
+  redHover: '#b80f14',
+  gold: '#ffc928',       // --gold (highlights, price card border, secondary CTA)
+  goldLight: '#fff8e1',  // coupon / notice background
+  goldBorder: '#f3dc8a',
+  goldInk: '#6a5400',
+  green: '#1fa67a',      // --green (hover top accent & clinical badges)
+  successInk: '#128a4b',
+  successBg: '#e3f6ec',
+  phonepe: '#5f259f',
 };
 
 export const THEMES = {
   light: {
     dark: false,
-    bg: '#F4F7FB',
-    surface: '#EDF2F9',
-    card: '#FFFFFF',
-    text: '#142033',
-    muted: '#5D6C82',
-    border: '#DCE4EE',
+    bg: '#f4f8fb',         // --bg
+    surface: '#eaf3f8',    // form section tint
+    card: '#ffffff',
+    text: '#14303f',       // --ink
+    muted: '#5a7382',      // --muted
+    border: '#dbe6ed',     // --line
+    inputBorder: '#c8d8e2',
     primary: BRAND.navy,
+    secondary: BRAND.teal,
     accent: BRAND.red,
+    gold: BRAND.gold,
     teal: BRAND.teal,
-    success: BRAND.emerald,
-    warning: BRAND.amber,
-    danger: '#DC2626',
+    green: BRAND.green,
+    success: BRAND.successInk,
+    warning: '#d97706',
+    danger: BRAND.red,
     phonepe: BRAND.phonepe,
-    input: '#FFFFFF',
-    chip: '#E6EEF8',
-    logoBg: '#F6F8F7',
+    input: '#ffffff',
+    chip: '#e8f4fa',
+    logoBg: '#ffffff',
   },
   dark: {
     dark: true,
-    bg: '#0B1220',
-    surface: '#111C2E',
-    card: '#162236',
-    text: '#ECF2FA',
-    muted: '#94A3B8',
-    border: '#26354D',
-    primary: '#5E84F0',
-    accent: '#FF5A52',
-    teal: '#2DD4BF',
-    success: '#4ADE80',
-    warning: '#FBBF24',
-    danger: '#F87171',
-    phonepe: '#9B5DE5',
-    input: '#101A2B',
-    chip: '#21314A',
-    logoBg: '#F6F8F7',
+    bg: '#081b26',
+    surface: '#0b2636',
+    card: '#0f2f42',
+    text: '#ecf6fb',
+    muted: '#99b8c9',
+    border: '#1e465e',
+    inputBorder: '#265672',
+    primary: '#38bdf8',
+    secondary: '#1fa67a',
+    accent: '#ff4d52',
+    gold: BRAND.gold,
+    teal: '#22a6cf',
+    green: '#2dd4bf',
+    success: '#4ade80',
+    warning: '#fbbf24',
+    danger: '#f87171',
+    phonepe: '#9b5de5',
+    input: '#09202e',
+    chip: '#163b52',
+    logoBg: '#ffffff',
   },
 };
 
@@ -61,7 +76,7 @@ const ThemeCtx = createContext(null);
 
 export function ThemeProvider({ children }) {
   const system = useColorScheme();
-  const [mode, setModeState] = useState('system');
+  const [mode, setModeState] = useState('light');
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
