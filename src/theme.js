@@ -2,73 +2,82 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const KEY = 'lifeline_theme_mode_v4';
+const KEY = 'lifeline_theme_mode_v6';
 
-// Exact brand palette extracted from lifelinehospitalakola index.html (:root)
+// Exact general colour scheme from Vibe check v2.html (:root)
 export const BRAND = {
-  navy: '#0b3d57',       // --navy
-  navyDeep: '#082c40',   // footer / hero dark
-  heroStart: '#0a3350',  // hero gradient start
-  teal: '#0e6a8c',       // --teal (hero gradient end & accents)
-  blue: '#1b2a8a',       // --blue ("LIFE" wordmark)
-  red: '#d7141a',        // --red ("LINE" wordmark & primary CTA)
-  redHover: '#b80f14',
-  gold: '#ffc928',       // --gold (highlights, price card border, secondary CTA)
-  goldLight: '#fff8e1',  // coupon / notice background
-  goldBorder: '#f3dc8a',
-  goldInk: '#6a5400',
-  green: '#1fa67a',      // --green (hover top accent & clinical badges)
-  successInk: '#128a4b',
-  successBg: '#e3f6ec',
-  phonepe: '#5f259f',
+  ink: '#141C50',        // --ink (headings, strip, card base, outline hover)
+  navy: '#141C50',       // unified with --ink
+  navyDeep: '#0D1338',
+  blue: '#1B2A8A',       // wordmark LIFE
+  red: '#D0121A',        // --red (primary buttons, strike bar, accents)
+  redDeep: '#A90D14',    // --red-deep
+  liveRed: '#FF4D55',    // pulsing emergency dot & card arc highlight
+  gold: '#FFE98F',       // --butter (unified with VibeCheck yellow)
+  butter: '#FFE98F',     // --butter
+  blush: '#FBE4E8',      // --blush (hero background & lanyard slot)
+  mist: '#DCE9F8',       // --mist
+  sage: '#DDEEDB',       // --sage
+  lilac: '#E6DEF8',      // --lilac
+  peach: '#FFDCC2',      // --peach
+  teal: '#0E6A8C',
+  green: '#1FA67A',
+  successInk: '#128A4B',
+  successBg: '#DDEEDB',
+  goldLight: '#FFF8E1',
+  goldBorder: '#F3DC8A',
+  goldInk: '#6A5400',
+  phonepe: '#5F259F',
 };
 
 export const THEMES = {
   light: {
     dark: false,
-    bg: '#f4f8fb',         // --bg
-    surface: '#eaf3f8',    // form section tint
-    card: '#ffffff',
-    text: '#14303f',       // --ink
-    muted: '#5a7382',      // --muted
-    border: '#dbe6ed',     // --line
-    inputBorder: '#c8d8e2',
-    primary: BRAND.navy,
-    secondary: BRAND.teal,
+    bg: '#FFFFFF',         // clean white body matching Vibe check v2.html
+    surface: '#FBE4E8',    // blush hero surface
+    card: '#FFFFFF',
+    text: '#141C50',       // --ink
+    body: '#414768',       // --text
+    muted: '#5A6190',
+    border: 'rgba(20, 28, 80, 0.16)', // --hair
+    inputBorder: '#858BAE',           // --field
+    primary: BRAND.ink,
+    secondary: BRAND.red,
     accent: BRAND.red,
-    gold: BRAND.gold,
-    teal: BRAND.teal,
+    gold: BRAND.butter,
+    teal: BRAND.ink,
     green: BRAND.green,
     success: BRAND.successInk,
-    warning: '#d97706',
+    warning: '#D97706',
     danger: BRAND.red,
     phonepe: BRAND.phonepe,
-    input: '#ffffff',
-    chip: '#e8f4fa',
-    logoBg: '#ffffff',
+    input: '#FFFFFF',
+    chip: '#DCE9F8',
+    logoBg: '#FFFFFF',
   },
   dark: {
     dark: true,
-    bg: '#081b26',
-    surface: '#0b2636',
-    card: '#0f2f42',
-    text: '#ecf6fb',
-    muted: '#99b8c9',
-    border: '#1e465e',
-    inputBorder: '#265672',
-    primary: '#38bdf8',
-    secondary: '#1fa67a',
-    accent: '#ff4d52',
-    gold: BRAND.gold,
-    teal: '#22a6cf',
-    green: '#2dd4bf',
-    success: '#4ade80',
-    warning: '#fbbf24',
-    danger: '#f87171',
-    phonepe: '#9b5de5',
-    input: '#09202e',
-    chip: '#163b52',
-    logoBg: '#ffffff',
+    bg: '#0B1026',
+    surface: '#141C3D',
+    card: '#182147',
+    text: '#F1F4FF',
+    body: '#C6CCE6',
+    muted: '#99A2C8',
+    border: '#2B3668',
+    inputBorder: '#3C4985',
+    primary: '#7C93FF',
+    secondary: '#FF4D55',
+    accent: '#FF4D55',
+    gold: BRAND.butter,
+    teal: '#7C93FF',
+    green: '#2DD4BF',
+    success: '#4ADE80',
+    warning: '#FBBF24',
+    danger: '#F87171',
+    phonepe: '#9B5DE5',
+    input: '#101736',
+    chip: '#232F61',
+    logoBg: '#FFFFFF',
   },
 };
 

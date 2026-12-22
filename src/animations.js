@@ -337,3 +337,318 @@ const s = StyleSheet.create({
   tBarTrack: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 5, backgroundColor: '#e8f4fa' },
   tBarFill: { height: 5, backgroundColor: BRAND.red },
 });
+
+
+// 13) Pendulum Swing + 3D Flippable Health Pass Card (matches .swing, .nudge, .flip, .hc.idc, .hc.bk)
+export function FlipHealthCard({
+  title = 'VibeCheck',
+  subtitle = 'HEALTH PASS',
+  tag = 'Sample',
+  name = 'Aarav Deshmukh',
+  dob = '4 Jan 2007',
+  age = '19 years',
+  bloodGroup = 'B+',
+  idNumber = 'NIS20261248392',
+  contact = '+91 98XXX XXX45',
+  validUntil = '18 Dec 2027',
+  guardian = 'Lifeline Hospital, Akola',
+  emergencyText = 'Emergency? Call 90287 26843, open 24×7',
+  photoUrl = '',
+  slotColor = BRAND.blush,
+}) {
+  const swing = useRef(new Animated.Value(-13)).current;
+  const flip = useRef(new Animated.Value(0)).current;
+  const [turned, setTurned] = React.useState(false);
+
+  // Initial 3s damped pendulum swing (-13deg -> 8 -> -5 -> 3 -> -1.6 -> 0.6 -> 0)
+  useEffect(() => {
+    Animated.sequence([
+      Animated.timing(swing, { toValue: 8, duration: 660, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+      Animated.timing(swing, { toValue: -5, duration: 600, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+      Animated.timing(swing, { toValue: 3, duration: 540, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+      Animated.timing(swing, { toValue: -1.6, duration: 480, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+      Animated.timing(swing, { toValue: 0.6, duration: 420, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+      Animated.timing(swing, { toValue: 0, duration: 300, easing: Easing.out(Easing.ease), useNativeDriver: USE_NATIVE }),
+    ]).start();
+  }, []);
+
+  const toggleFlip = () => {
+    const next = !turned;
+    setTurned(next);
+    // 3D flip (1s overshoot spring) + gentle pendulum nudge
+    Animated.parallel([
+      Animated.spring(flip, {
+        toValue: next ? 180 : 0,
+        friction: 7,
+        tension: 48,
+        useNativeDriver: USE_NATIVE,
+      }),
+      Animated.sequence([
+        Animated.timing(swing, { toValue: 3.2, duration: 280, easing: Easing.out(Easing.ease), useNativeDriver: USE_NATIVE }),
+        Animated.timing(swing, { toValue: -2, duration: 320, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+        Animated.timing(swing, { toValue: 1, duration: 280, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+        Animated.timing(swing, { toValue: 0, duration: 260, easing: Easing.out(Easing.ease), useNativeDriver: USE_NATIVE }),
+      ]),
+    ]).start();
+  };
+
+  const swingRotate = swing.interpolate({ inputRange: [-15, 15], outputRange: ['-15deg', '15deg'] });
+  const frontRotateY = flip.interpolate({ inputRange: [0, 180], outputRange: ['0deg', '180deg'] });
+  const backRotateY = flip.interpolate({ inputRange: [0, 180], outputRange: ['180deg', '360deg'] });
+  const frontOpacity = flip.interpolate({ inputRange: [85, 95], outputRange: [1, 0], extrapolate: 'clamp' });
+  const backOpacity = flip.interpolate({ inputRange: [85, 95], outputRange: [0, 1], extrapolate: 'clamp' });
+
+  return (
+    <View style={{ alignItems: 'center', width: '100%' }}>
+      {/* Lanyard strap accent */}
+      <View style={{ width: 28, height: 22, backgroundColor: BRAND.red, borderTopLeftRadius: 6, borderTopRightRadius: 6, marginBottom: -8, zIndex: 2 }} />
+
+      <Animated.View style={{ width: '100%', maxWidth: 420, transform: [{ rotate: swingRotate }] }}>
+        <Pressable onPress={toggleFlip} accessibilityRole="button" accessibilityLabel="Tap card to flip">
+          <View style={{ width: '100%', aspectRatio: 1.586, position: 'relative' }}>
+            {/* FRONT FACE (.hc.idc) */}
+            <Animated.View
+              style={[
+                hcStyles.card,
+                {
+                  opacity: frontOpacity,
+                  transform: [{ perspective: 1600 }, { rotateY: frontRotateY }],
+                },
+              ]}
+            >
+              {/* Lanyard slot cutout */}
+              <View style={[hcStyles.slot, { backgroundColor: slotColor }]} />
+              {/* Subtle red arc accent */}
+              <View style={hcStyles.arcRing} />
+
+              <View style={hcStyles.topRow}>
+                <View style={hcStyles.logoBadge}>
+                  <Text style={{ fontSize: 16 }}>❤️</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={hcStyles.vibeTitle}>{title}</Text>
+                  <Text style={hcStyles.vibeSub}>{subtitle}</Text>
+                </View>
+                {!!tag && (
+                  <View style={hcStyles.tagPill}>
+                    <Text style={hcStyles.tagText}>{tag}</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={hcStyles.bodyRow}>
+                <View style={hcStyles.photoFrame}>
+                  {photoUrl ? (
+                    <Animated.Image source={{ uri: photoUrl }} style={{ width: '100%', height: '100%' }} />
+                  ) : (
+                    <Text style={{ fontSize: 28 }}>👤</Text>
+                  )}
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={hcStyles.label}>Name</Text>
+                  <Text style={hcStyles.nameText} numberOfLines={1}>{name}</Text>
+                  <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={hcStyles.label}>DOB / Age</Text>
+                      <Text style={hcStyles.valText} numberOfLines={1}>{dob} · {age}</Text>
+                    </View>
+                    <View>
+                      <Text style={hcStyles.label}>Group</Text>
+                      <Text style={hcStyles.valText}>{bloodGroup}</Text>
+                    </View>
+                  </View>
+                  {!!idNumber && (
+                    <Text style={hcStyles.idText} numberOfLines={1}>{idNumber}</Text>
+                  )}
+                </View>
+              </View>
+            </Animated.View>
+
+            {/* BACK FACE (.hc.bk) */}
+            <Animated.View
+              style={[
+                hcStyles.card,
+                hcStyles.backFace,
+                {
+                  opacity: backOpacity,
+                  transform: [{ perspective: 1600 }, { rotateY: backRotateY }],
+                },
+              ]}
+            >
+              <View style={[hcStyles.slot, { backgroundColor: slotColor }]} />
+              <View style={hcStyles.arcRing} />
+
+              <View style={hcStyles.topRow}>
+                <View style={hcStyles.logoBadge}>
+                  <Text style={{ fontSize: 16 }}>🏥</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>LIFELINE</Text>
+                  <Text style={{ color: '#DCE9F8', fontSize: 11 }}>Hospital & Critical Care Unit</Text>
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 14, marginTop: 'auto' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={hcStyles.label}>Contact</Text>
+                  <Text style={hcStyles.valText} numberOfLines={1}>{contact}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={hcStyles.label}>Valid until</Text>
+                  <Text style={hcStyles.valText} numberOfLines={1}>{validUntil}</Text>
+                </View>
+              </View>
+
+              <View style={{ marginTop: 8 }}>
+                <Text style={hcStyles.label}>Issued by</Text>
+                <Text style={hcStyles.valText} numberOfLines={1}>{guardian}</Text>
+              </View>
+
+              <View style={hcStyles.sosRow}>
+                <LiveDot color={BRAND.liveRed} size={7} />
+                <Text style={hcStyles.sosText}>{emergencyText}</Text>
+              </View>
+            </Animated.View>
+          </View>
+        </Pressable>
+      </Animated.View>
+      <Text style={{ fontSize: 13, color: '#5A6190', marginTop: 10, fontWeight: '600' }}>
+        Tap the card to turn it over.
+      </Text>
+    </View>
+  );
+}
+
+// 14) Looping Price Comparison (.perLoop + .yrFloat from Vibe check v2.html)
+export function PriceCompareLoop({ perVisit = 600, yearly = 1200 }) {
+  const perAnim = useRef(new Animated.Value(0)).current;
+  const yrAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const perLoop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(1800),
+        Animated.timing(perAnim, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+        Animated.delay(900),
+        Animated.timing(perAnim, { toValue: 0, duration: 800, easing: Easing.out(Easing.ease), useNativeDriver: USE_NATIVE }),
+        Animated.delay(1200),
+      ])
+    );
+    const yrLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(yrAnim, { toValue: 1, duration: 1500, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+        Animated.timing(yrAnim, { toValue: 0, duration: 1500, easing: Easing.inOut(Easing.ease), useNativeDriver: USE_NATIVE }),
+      ])
+    );
+    perLoop.start();
+    yrLoop.start();
+    return () => { perLoop.stop(); yrLoop.stop(); };
+  }, []);
+
+  const perOpacity = perAnim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 0.25, 0.2] });
+  const perTranslateX = perAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -14] });
+  const perRotate = perAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-5deg'] });
+
+  const yrTranslateY = yrAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -7] });
+  const yrRotate = yrAnim.interpolate({ inputRange: [0, 1], outputRange: ['-1.5deg', '1deg'] });
+  const yrScale = yrAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.03] });
+
+  return (
+    <View style={{ flexDirection: 'row', gap: 12, marginTop: 18, maxWidth: 460 }}>
+      <Animated.View
+        style={{
+          flex: 1,
+          backgroundColor: '#FFFFFF',
+          borderRadius: 20,
+          padding: 16,
+          borderWidth: 1,
+          borderColor: 'rgba(20,28,80,0.14)',
+          opacity: perOpacity,
+          transform: [{ translateX: perTranslateX }, { rotate: perRotate }],
+        }}
+      >
+        <Text style={{ fontSize: 30, fontWeight: '900', color: BRAND.ink, textDecorationLine: 'line-through', textDecorationColor: BRAND.red }}>
+          ₹{perVisit}
+        </Text>
+        <Text style={{ fontSize: 13, color: '#414768', marginTop: 4, fontWeight: '600' }}>Per consultation</Text>
+      </Animated.View>
+
+      <Animated.View
+        style={{
+          flex: 1,
+          backgroundColor: BRAND.ink,
+          borderRadius: 20,
+          padding: 16,
+          elevation: 6,
+          shadowColor: BRAND.ink,
+          shadowOpacity: 0.38,
+          shadowRadius: 16,
+          transform: [{ translateY: yrTranslateY }, { rotate: yrRotate }, { scale: yrScale }],
+        }}
+      >
+        <Text style={{ fontSize: 30, fontWeight: '900', color: '#FFFFFF' }}>
+          ₹{Number(yearly).toLocaleString('en-IN')}
+        </Text>
+        <Text style={{ fontSize: 13, color: BRAND.butter, marginTop: 4, fontWeight: '700' }}>Full-year card</Text>
+      </Animated.View>
+    </View>
+  );
+}
+
+const hcStyles = StyleSheet.create({
+  card: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: BRAND.ink,
+    borderRadius: 18,
+    paddingHorizontal: 18,
+    paddingTop: 26,
+    paddingBottom: 16,
+    overflow: 'hidden',
+    backfaceVisibility: 'hidden',
+    elevation: 8,
+    shadowColor: BRAND.ink,
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+  },
+  backFace: {
+    zIndex: 1,
+  },
+  slot: {
+    position: 'absolute',
+    top: 10,
+    left: '50%',
+    width: 48,
+    height: 8,
+    marginLeft: -24,
+    borderRadius: 6,
+  },
+  arcRing: {
+    position: 'absolute',
+    right: -46,
+    bottom: -46,
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 90, 98, 0.35)',
+  },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  logoBadge: { width: 38, height: 30, borderRadius: 15, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  vibeTitle: { color: BRAND.butter, fontSize: 20, fontWeight: '900', lineHeight: 22 },
+  vibeSub: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800', letterSpacing: 2, marginTop: 1 },
+  tagPill: { backgroundColor: BRAND.butter, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 },
+  tagText: { color: BRAND.ink, fontSize: 10.5, fontWeight: '800' },
+  bodyRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 14, marginTop: 'auto' },
+  photoFrame: { width: 72, height: 90, borderRadius: 10, backgroundColor: '#2B3572', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  label: { color: 'rgba(255,255,255,0.72)', fontSize: 10, fontWeight: '600' },
+  nameText: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  valText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '600' },
+  idText: { color: BRAND.butter, fontSize: 13, fontWeight: '800', letterSpacing: 1.4, marginTop: 4 },
+  sosRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.22)' },
+  sosText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+});

@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Image, ActivityIndicator, Platform } from 'react-native';
-import { Banner, Button } from '../components';
-import { CardRevealView } from '../animations';
+import { Text, ActivityIndicator, Platform } from 'react-native';
+import { Button } from '../components';
+import { FlipHealthCard } from '../animations';
 import { PageScroll } from '../responsive';
 import { HOSPITAL } from '../config';
 import { useTheme, BRAND } from '../theme';
 import { getIdCard } from '../api';
 
-const CARD_LABEL = { I: 'IPD', M: 'MEDICLAIM' };
-const AGE_LABEL = { S: 'Student / Under 21', A: 'Adult 21-60', E: 'Elder 60+' };
+const CARD_LABEL = { I: 'IPD PASS', M: 'MEDICLAIM PASS' };
+const AGE_LABEL = { S: 'Under 21', A: 'Adult 21–60', E: 'Senior 60+' };
 
 export default function IdCardScreen({ route }) {
   const { colors } = useTheme();
@@ -22,38 +22,28 @@ export default function IdCardScreen({ route }) {
 
   return (
     <PageScroll maxWidth={480}>
-      <CardRevealView>
-        <View style={{ backgroundColor: BRAND.navy, borderRadius: 18, padding: 20, elevation: 6, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 12 }}>
-          <Banner height={62} style={{ marginBottom: 14 }} />
-          <Text style={{ color: '#93C5FD', marginBottom: 12, fontWeight: '800', letterSpacing: 1 }}>
-            {CARD_LABEL[c.cardType] || c.cardType} e-ID CARD
-          </Text>
-
-          <View style={{ flexDirection: 'row' }}>
-            {!!c.photoUrl && (
-              <Image source={{ uri: c.photoUrl }} style={{ width: 92, height: 120, borderRadius: 10, backgroundColor: '#fff', borderWidth: 2, borderColor: '#fff' }} />
-            )}
-            <View style={{ marginLeft: 14, flex: 1 }}>
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 19 }}>{c.name}</Text>
-              <Text style={{ color: '#CFD8F3', marginTop: 5 }}>DOB: {c.dob}</Text>
-              <Text style={{ color: '#CFD8F3' }}>{AGE_LABEL[c.ageCode] || c.ageCode}</Text>
-              <Text style={{ color: '#CFD8F3' }}>{c.patientType === 'N' ? 'New Patient' : 'Old Patient'}</Text>
-              <Text style={{ color: '#CFD8F3' }}>Aadhaar: XXXX XXXX {c.aadhaarLast4}</Text>
-            </View>
-          </View>
-
-          <View style={{ marginTop: 18, paddingTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.2)' }}>
-            <Text style={{ color: '#fff', fontSize: 22, fontWeight: '800', letterSpacing: 2 }}>{c.idNumber}</Text>
-            <Text style={{ color: '#CFD8F3', fontSize: 12, marginTop: 4 }}>24x7 Emergency: {HOSPITAL.emergencyNumber}</Text>
-          </View>
-        </View>
-      </CardRevealView>
+      <FlipHealthCard
+        title="Lifeline"
+        subtitle={CARD_LABEL[c.cardType] || 'HEALTH PASS'}
+        tag={c.patientType === 'N' ? 'New' : 'Existing'}
+        name={c.name}
+        dob={c.dob}
+        age={AGE_LABEL[c.ageCode] || c.ageCode}
+        bloodGroup={`ID · ${c.cardType}`}
+        idNumber={c.idNumber}
+        contact={`Aadhaar · XXXX ${c.aadhaarLast4}`}
+        validUntil="12 Months Active"
+        guardian={`${HOSPITAL.name}, Akola`}
+        emergencyText={`Emergency? Call ${HOSPITAL.emergencyDisplay}, open 24×7`}
+        photoUrl={c.photoUrl}
+        slotColor={colors.bg}
+      />
 
       {Platform.OS === 'web' && (
         <Button
           title="Print / Save e-ID Card"
-          color={BRAND.teal}
-          style={{ marginTop: 16 }}
+          variant="red"
+          style={{ marginTop: 18 }}
           onPress={() => window.print()}
         />
       )}
