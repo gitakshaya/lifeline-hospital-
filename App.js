@@ -108,7 +108,7 @@ function Tabs() {
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Lifeline' }} />
       <Tab.Screen name="Facilities" component={FacilitiesScreen} />
       <Tab.Screen name="Plans" component={PlansScreen} />
-      {/* <Tab.Screen name="Billing" component={BillingScreen} options={{ title: 'Billing & TPA' }} /> */}
+      <Tab.Screen name="Billing" component={BillingScreen} options={{ title: 'Billing & TPA' }} />
       <Tab.Screen name="Reviews" component={ReviewsScreen} />
       <Tab.Screen name="Theme" component={SettingsScreen} />
     </Tab.Navigator>

@@ -110,7 +110,7 @@ export default function PaymentScreen({ navigation, route }) {
   async function startPhonePePg() {
     setLoading(true);
     try {
-      const redirectUrl = Platform.OS === 'web' ? window.location.href : 'https://lifelinehospital.local/paid';
+      const redirectUrl = Platform.OS === 'web' ? window.location.href : 'https://lifelinehospitalakola.in';
       const ord = await createPhonePeOrder(plan.id, applied?.code || '', customerId, redirectUrl);
       setPgTxnId(ord.merchantTransactionId);
       await openPhonePeCheckout(ord.paymentUrl);

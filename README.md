@@ -27,3 +27,13 @@ npm run web         # local preview
 npm run build:web   # generates dist/ for GitHub Pages
 ```
 Push to `main` — `.github/workflows/static.yml` deploys `dist/` automatically.
+## Custom Domain (`lifelinehospitalakola.in`) on GitHub Pages
+- `app.json` has `experiments.baseUrl` removed for root-domain hosting.
+- `public/CNAME` is set to `lifelinehospitalakola.in` (automatically copied into `dist/CNAME` on `npm run build:web`).
+- In GoDaddy **DNS**, delete any parked `A` (`@`) and `CNAME` (`www`) records, then add:
+  - `A` | `@` | `185.199.108.153`
+  - `A` | `@` | `185.199.109.153`
+  - `A` | `@` | `185.199.110.153`
+  - `A` | `@` | `185.199.111.153`
+  - `CNAME` | `www` | `akashagrawal9993-dot.github.io`
+- In GitHub **Settings > Pages**, set Custom domain to `lifelinehospitalakola.in` and check **Enforce HTTPS** once DNS verifies.

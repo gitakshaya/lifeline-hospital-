@@ -233,7 +233,7 @@ function createPhonePeOrder(req) {
     merchantTransactionId: merchantTxnId,
     merchantUserId: String(req.customerId).slice(0, 36),
     amount: Math.round(d.final * 100),
-    redirectUrl: req.redirectUrl || 'https://lifelinehospital.local/paid',
+    redirectUrl: req.redirectUrl || 'https://lifelinehospitalakola.in',
     redirectMode: 'REDIRECT',
     paymentInstrument: { type: 'PAY_PAGE' },
   };
