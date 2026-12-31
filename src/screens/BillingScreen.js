@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, Modal, Platform, ActivityIndicator } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Card, Button, Field, Segment, Badge, KpiTile, Banner } from '../components';
 import { FadeInView, StaggerCard } from '../animations';
 import { PageScroll, ResponsiveRow } from '../responsive';
@@ -19,14 +18,14 @@ const SECTIONS = [
   { value: 'audit', label: 'Audit Log' },
 ];
 
-const LOCAL_BILLS_KEY = 'lifeline_local_bills_v1';
-const LOCAL_PREAUTH_KEY = 'lifeline_local_preauth_v1';
-
 export default function BillingScreen() {
   const { colors } = useTheme();
+  const [adminInput, setAdminInput] = useState('');
+  const [adminToken, setAdminToken] = useState('');
+  const [authErr, setAuthErr] = useState('');
+
   const [tab, setTab] = useState('bills');
-  const [loading, setLoading] = useState(true);
-  const [offlineNote, setOfflineNote] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const [bills, setBills] = useState([]);
   const [billForm, setBillForm] = useState({ patient: '', idNumber: '', consultFee: '', wardFee: '', discount: '0' });
@@ -37,28 +36,64 @@ export default function BillingScreen() {
 
   const [audits, setAudits] = useState([]);
 
-  async function loadAll() {
+  async function loadAll(tok = adminToken) {
+    if (!tok) return;
     setLoading(true);
-    setOfflineNote('');
+    setAuthErr('');
     try {
-      const [b, p, a] = await Promise.all([getBills(), getPreAuths(), getAuditLogs()]);
+      const [b, p, a] = await Promise.all([getBills(tok), getPreAuths(tok), getAuditLogs(tok)]);
       setBills(b || []);
       setPreAuths(p || []);
       setAudits(a || []);
+      setAdminToken(tok);
     } catch (e) {
-      setOfflineNote('Using local cache — deploy updated backend/Code.gs & run setupSheet() to sync Billing, Pre-Auth & Audit tabs to Google Sheets.');
-      try {
-        const lb = JSON.parse((await AsyncStorage.getItem(LOCAL_BILLS_KEY)) || '[]');
-        const lp = JSON.parse((await AsyncStorage.getItem(LOCAL_PREAUTH_KEY)) || '[]');
-        setBills(lb);
-        setPreAuths(lp);
-      } catch (_) {}
+      setAdminToken('');
+      setAuthErr(e.message || 'Invalid staff admin token');
     } finally {
       setLoading(false);
     }
   }
 
-  useEffect(() => { loadAll(); }, []);
+  function handleUnlock() {
+    const t = adminInput.trim();
+    if (!t) return setAuthErr('Enter your staff ADMIN_TOKEN from Apps Script.');
+    loadAll(t);
+  }
+
+  function handleLock() {
+    setAdminToken('');
+    setAdminInput('');
+    setBills([]);
+    setPreAuths([]);
+    setAudits([]);
+  }
+
+  if (!adminToken) {
+    return (
+      <PageScroll maxWidth={480}>
+        <FadeInView>
+          <Card accentColor={BRAND.red}>
+            <Text style={{ fontWeight: '900', fontSize: 20, color: colors.text, marginBottom: 6 }}>
+              Staff Billing & TPA Desk
+            </Text>
+            <Text style={{ color: colors.muted, fontSize: 14, marginBottom: 14, lineHeight: 20 }}>
+              Protected by your hospital ADMIN_TOKEN. Enter the token from Apps Script to access invoices, TPA pre-authorizations, and audit logs.
+            </Text>
+            <Field
+              label="Staff Admin Token *"
+              secureTextEntry
+              autoCapitalize="none"
+              placeholder="ADM-..."
+              value={adminInput}
+              onChangeText={setAdminInput}
+              error={authErr}
+            />
+            <Button title="Unlock Staff Desk" variant="red" onPress={handleUnlock} loading={loading} />
+          </Card>
+        </FadeInView>
+      </PageScroll>
+    );
+  }
 
   const totalAmt = bills.reduce((s, b) => s + Number(b.total || (Number(b.consultFee || 0) + Number(b.wardFee || 0) - Number(b.discount || 0))), 0);
   const paidAmt = bills
@@ -84,24 +119,20 @@ export default function BillingScreen() {
       status: 'Pending',
     };
     try {
-      await saveBill(record);
-      await loadAll();
-    } catch (_) {
-      const next = [record, ...bills];
-      setBills(next);
-      await AsyncStorage.setItem(LOCAL_BILLS_KEY, JSON.stringify(next));
+      await saveBill(record, adminToken);
+      setBillForm({ patient: '', idNumber: '', consultFee: '', wardFee: '', discount: '0' });
+      await loadAll(adminToken);
+    } catch (e) {
+      notify('Error', e.message);
     }
-    setBillForm({ patient: '', idNumber: '', consultFee: '', wardFee: '', discount: '0' });
   }
 
   async function handleMarkPaid(b) {
     try {
-      await markBillPaid(b.billId, 'UPI/CASH');
-      await loadAll();
-    } catch (_) {
-      const next = bills.map((x) => (x.billId === b.billId ? { ...x, status: 'Paid' } : x));
-      setBills(next);
-      await AsyncStorage.setItem(LOCAL_BILLS_KEY, JSON.stringify(next));
+      await markBillPaid(b.billId, 'UPI/CASH', adminToken);
+      await loadAll(adminToken);
+    } catch (e) {
+      notify('Error', e.message);
     }
   }
 
@@ -120,38 +151,31 @@ export default function BillingScreen() {
       status: 'Submitted',
     };
     try {
-      await savePreAuth(claim);
-      await loadAll();
-    } catch (_) {
-      const next = [claim, ...preAuths];
-      setPreAuths(next);
-      await AsyncStorage.setItem(LOCAL_PREAUTH_KEY, JSON.stringify(next));
+      await savePreAuth(claim, adminToken);
+      setPaForm({ patient: '', idNumber: '', insurer: '', estimatedAmount: '' });
+      await loadAll(adminToken);
+    } catch (e) {
+      notify('Error', e.message);
     }
-    setPaForm({ patient: '', idNumber: '', insurer: '', estimatedAmount: '' });
   }
 
   async function handlePreAuthApprove(c) {
     try {
-      await updatePreAuthStatus(c.claimId, 'Approved', c.estimatedAmount);
-      await loadAll();
-    } catch (_) {
-      const next = preAuths.map((x) => (x.claimId === c.claimId ? { ...x, status: 'Approved', approvedAmount: x.estimatedAmount } : x));
-      setPreAuths(next);
-      await AsyncStorage.setItem(LOCAL_PREAUTH_KEY, JSON.stringify(next));
+      await updatePreAuthStatus(c.claimId, 'Approved', c.estimatedAmount, adminToken);
+      await loadAll(adminToken);
+    } catch (e) {
+      notify('Error', e.message);
     }
   }
 
   return (
     <PageScroll maxWidth={1120}>
       <FadeInView>
-        <Segment options={SECTIONS} value={tab} onChange={setTab} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <Segment options={SECTIONS} value={tab} onChange={setTab} />
+          <Button title="Lock Desk" color="#475569" onPress={handleLock} style={{ paddingVertical: 9, paddingHorizontal: 16 }} />
+        </View>
       </FadeInView>
-
-      {!!offlineNote && (
-        <Card style={{ borderColor: colors.warning, borderWidth: 1 }}>
-          <Text style={{ color: colors.warning, fontSize: 12, fontWeight: '600' }}>{offlineNote}</Text>
-        </Card>
-      )}
 
       {loading && <ActivityIndicator style={{ marginVertical: 20 }} color={colors.primary} />}
 
@@ -181,7 +205,7 @@ export default function BillingScreen() {
                     </View>
                   </View>
                   <Field label="Discount (₹)" keyboardType="numeric" value={billForm.discount} onChangeText={(v) => setBillForm({ ...billForm, discount: v })} />
-                  <Button title="Generate Invoice" color={colors.teal} onPress={handleCreateBill} />
+                  <Button title="Generate Invoice" variant="red" onPress={handleCreateBill} />
                 </Card>
               </FadeInView>
             </View>

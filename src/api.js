@@ -1,18 +1,22 @@
 import { API_URL, API_TOKEN } from './config';
 
 // Apps Script web apps accept simple POSTs; text/plain avoids CORS preflight issues.
-async function call(action, payload = {}) {
+async function call(action, payload = {}, adminToken = '') {
+  const body = adminToken
+    ? { action, adminToken, ...payload }
+    : { action, token: API_TOKEN, ...payload };
+
   const res = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, token: API_TOKEN, ...payload }),
+    body: JSON.stringify(body),
   });
   const json = await res.json();
   if (!json.ok) throw new Error(json.error || 'Request failed');
   return json.data;
 }
 
-// Core hospital & patient endpoints
+// Public patient-facing endpoints
 export const getFacilities = () => call('getFacilities');
 export const getPlans = () => call('getPlans');
 export const getGallery = () => call('getGallery');
@@ -25,9 +29,8 @@ export const getIdCard = (idNumber) => call('getIdCard', { idNumber });
 export const createUpiOrder = (planId, code, customerId) =>
   call('createUpiOrder', { planId, code, customerId });
 export const submitUpiPayment = (data) => call('submitUpiPayment', data);
-export const verifyUpiPayment = (paymentId) => call('verifyUpiPayment', { paymentId });
 
-// PhonePe Payment Gateway (Standard Checkout API)
+// PhonePe Payment Gateway
 export const createPhonePeOrder = (planId, code, customerId, redirectUrl) =>
   call('createPhonePeOrder', { planId, code, customerId, redirectUrl });
 export const checkPhonePeStatus = (merchantTransactionId, customerId, planId, discountCode) =>
@@ -38,14 +41,15 @@ export const createOrder = (planId, code, customerId) =>
   call('createOrder', { planId, code, customerId });
 export const confirmPayment = (data) => call('confirmPayment', data);
 
-// Billing, TPA Pre-Auth & Audit Trail (ported from Hospital Manager)
-export const getBills = () => call('getBills');
-export const saveBill = (bill) => call('saveBill', { bill });
-export const markBillPaid = (billId, paymentRef) => call('markBillPaid', { billId, paymentRef });
-
-export const getPreAuths = () => call('getPreAuths');
-export const savePreAuth = (claim) => call('savePreAuth', { claim });
-export const updatePreAuthStatus = (claimId, status, approvedAmount) =>
-  call('updatePreAuthStatus', { claimId, status, approvedAmount });
-
-export const getAuditLogs = () => call('getAuditLogs');
+// Staff Admin-only endpoints (require ADMIN_TOKEN entered at runtime, never hardcoded)
+export const verifyUpiPayment = (paymentId, adminToken) => call('verifyUpiPayment', { paymentId }, adminToken);
+/* Billing & TPA module commented out
+export const getBills = (adminToken) => call('getBills', {}, adminToken);
+export const saveBill = (bill, adminToken) => call('saveBill', { bill }, adminToken);
+export const markBillPaid = (billId, paymentRef, adminToken) => call('markBillPaid', { billId, paymentRef }, adminToken);
+export const getPreAuths = (adminToken) => call('getPreAuths', {}, adminToken);
+export const savePreAuth = (claim, adminToken) => call('savePreAuth', { claim }, adminToken);
+export const updatePreAuthStatus = (claimId, status, approvedAmount, adminToken) =>
+  call('updatePreAuthStatus', { claimId, status, approvedAmount }, adminToken);
+*/
+export const getAuditLogs = (adminToken) => call('getAuditLogs', {}, adminToken);

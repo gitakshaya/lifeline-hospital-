@@ -1,19 +1,20 @@
 /**
- * Google Apps Script backend for Lifeline Hospital (v2).
+ * Google Apps Script backend for Lifeline Hospital (v10 — Security Hardened).
  * Deploy as: Web app, Execute as "Me", Access "Anyone".
  *
  * EASY SETUP / UPGRADE:
  * Open your Google Sheet > Extensions > Apps Script, replace Code.gs with this file,
  * select "setupSheet" in the dropdown and press Run.
- * Safe to re-run on an existing sheet: it only adds any missing tabs (Bills, PreAuths, AuditLog)
- * and missing Script Properties without deleting existing data.
+ * Safe to re-run on an existing sheet: it only adds missing tabs and Script Properties
+ * (including a new ADMIN_TOKEN) without deleting existing data.
  *
  * Script Properties (Project Settings > Script properties):
- *   TOKEN                 shared secret (matches API_TOKEN in src/config.js)
+ *   TOKEN                 public app token (matches API_TOKEN in src/config.js)
+ *   ADMIN_TOKEN           staff-only secret for Billing, TPA Pre-Auth, AuditLog & UPI verification (NEVER put in config.js)
  *   SHEET_ID              Google Sheet ID
- *   DRIVE_FOLDER_ID       Drive folder for customer photos
- *   PHONEPE_MERCHANT_ID   PhonePe Business Merchant ID (for PhonePe PG)
- *   PHONEPE_SALT_KEY      PhonePe Salt Key (never put in the frontend app)
+ *   DRIVE_FOLDER_ID       Private Drive folder for customer photos
+ *   PHONEPE_MERCHANT_ID   PhonePe Business Merchant ID
+ *   PHONEPE_SALT_KEY      PhonePe Salt Key
  *   PHONEPE_SALT_INDEX    usually "1"
  *   PHONEPE_ENV           "SANDBOX" or "PROD"
  *   RAZORPAY_KEY_ID       optional Razorpay fallback
@@ -21,11 +22,24 @@
  *   PLACES_API_KEY        Google Places API (New) key
  *   PLACE_ID              Hospital Google Place ID
  *   AADHAAR_SALT          random string for hashing Aadhaar
- *   STORE_FULL_AADHAAR    "false" (default) or "true"
+ *   STORE_FULL_AADHAAR    "false" (default — keep false for privacy compliance)
  */
 
 function P(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function sheet(name) { return SpreadsheetApp.openById(P('SHEET_ID')).getSheetByName(name); }
+
+/* ---------- Formula-Injection Sanitizer ---------- */
+function safeCell(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number' || typeof v === 'boolean' || v instanceof Date) return v;
+  const s = String(v);
+  // Prefix leading =, +, -, @, tab, or CR with a single quote so Sheets never executes formulas
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+}
+
+function safeRow(arr) {
+  return arr.map(safeCell);
+}
 
 function rows(name) {
   const sh = sheet(name);
@@ -41,7 +55,7 @@ function rows(name) {
 function logAudit(moduleName, actionText, actor) {
   try {
     const sh = sheet('AuditLog');
-    if (sh) sh.appendRow([new Date(), actor || 'App', moduleName, actionText]);
+    if (sh) sh.appendRow(safeRow([new Date(), actor || 'App', moduleName, actionText]));
   } catch (e) {}
 }
 
@@ -50,8 +64,33 @@ function doPost(e) {
   lock.waitLock(20000);
   try {
     const req = JSON.parse(e.postData.contents);
+
+    // Separate Admin-only actions (require ADMIN_TOKEN)
+    const adminHandlers = {
+      verifyUpiPayment: () => verifyUpiPayment(req.paymentId),
+      /* Billing & TPA module commented out
+      getBills: () => rows('Bills').reverse(),
+      saveBill: () => saveBill(req.bill),
+      markBillPaid: () => markBillPaid(req.billId, req.paymentRef),
+      getPreAuths: () => rows('PreAuths').reverse(),
+      savePreAuth: () => savePreAuth(req.claim),
+      updatePreAuthStatus: () => updatePreAuthStatus(req.claimId, req.status, req.approvedAmount),
+      */
+      getAuditLogs: () => rows('AuditLog').reverse().slice(0, 100),
+    };
+
+    if (adminHandlers[req.action]) {
+      const adminToken = P('ADMIN_TOKEN');
+      if (!adminToken || req.adminToken !== adminToken) {
+        return out(false, 'Unauthorized: valid staff admin token required');
+      }
+      return out(true, adminHandlers[req.action]());
+    }
+
+    // Public patient-facing actions (require standard TOKEN)
     if (req.token !== P('TOKEN')) return out(false, 'Unauthorized');
-    const h = {
+
+    const publicHandlers = {
       getFacilities: () => rows('Facilities'),
       getPlans: () => rows('Plans'),
       getGallery: () => rows('Gallery'),
@@ -63,25 +102,17 @@ function doPost(e) {
       // Zero-cost Direct UPI / PhonePe Intent
       createUpiOrder: () => createUpiOrder(req),
       submitUpiPayment: () => submitUpiPayment(req),
-      verifyUpiPayment: () => verifyUpiPayment(req.paymentId),
 
-      // PhonePe Business Payment Gateway (Standard Checkout)
+      // PhonePe Business Payment Gateway
       createPhonePeOrder: () => createPhonePeOrder(req),
       checkPhonePeStatus: () => checkPhonePeStatus(req),
 
       // Optional Razorpay fallback
       createOrder: () => createOrder(req),
       confirmPayment: () => confirmPayment(req),
+    };
 
-      // Hospital Manager models: Billing, TPA Pre-Auth & Audit Trail
-      getBills: () => rows('Bills').reverse(),
-      saveBill: () => saveBill(req.bill),
-      markBillPaid: () => markBillPaid(req.billId, req.paymentRef),
-      getPreAuths: () => rows('PreAuths').reverse(),
-      savePreAuth: () => savePreAuth(req.claim),
-      updatePreAuthStatus: () => updatePreAuthStatus(req.claimId, req.status, req.approvedAmount),
-      getAuditLogs: () => rows('AuditLog').reverse().slice(0, 100),
-    }[req.action];
+    const h = publicHandlers[req.action];
     if (!h) return out(false, 'Unknown action');
     return out(true, h());
   } catch (err) {
@@ -110,7 +141,6 @@ function getReviews() {
   const data = {
     rating: j.rating, total: j.userRatingCount,
     reviews: (j.reviews || []).map(r => ({
-      author: r.authorAttribution && r.authorAttribution.displayName,
       rating: r.rating, text: r.text && r.text.text, when: r.relativePublishTimeDescription,
     })),
   };
@@ -155,7 +185,7 @@ function markCustomerPaymentStatus(customerId, status) {
   const h = v[0];
   for (let i = 1; i < v.length; i++) {
     if (v[i][h.indexOf('customerId')] === customerId) {
-      sh.getRange(i + 1, h.indexOf('paymentStatus') + 1).setValue(status);
+      sh.getRange(i + 1, h.indexOf('paymentStatus') + 1).setValue(safeCell(status));
       break;
     }
   }
@@ -172,20 +202,21 @@ function createUpiOrder(req) {
 function submitUpiPayment(req) {
   const plan = planById(req.planId);
   const d = findDiscount(req.discountCode, Number(plan.price));
-  sheet('Payments').appendRow([
+  sheet('Payments').appendRow(safeRow([
     new Date(), req.customerId, req.planId, req.discountCode || '', d.final,
     req.orderId, 'UTR:' + req.utr, 'PENDING_VERIFICATION',
-  ]);
+  ]));
   if (req.discountCode && d.row) sheet('Discounts').getRange(d.row, d.usedCol).setValue(d.used + 1);
   markCustomerPaymentStatus(req.customerId, 'UPI_SUBMITTED');
 
-  // Auto-create an invoice record in Bills tab
+  /* Billing & TPA module commented out
   if (sheet('Bills')) {
-    sheet('Bills').appendRow([
+    sheet('Bills').appendRow(safeRow([
       req.orderId, fmtDate(new Date()), 'Plan: ' + plan.name, req.idNumber || req.customerId,
       d.final, 0, d.discount, d.final, 'Pending', 'UTR:' + req.utr,
-    ]);
+    ]));
   }
+  */
   logAudit('Payments', 'Submitted zero-fee UPI UTR ' + req.utr + ' for Rs ' + d.final, 'Patient');
   return { status: 'PENDING_VERIFICATION' };
 }
@@ -205,7 +236,7 @@ function verifyUpiPayment(paymentId) {
   throw new Error('Payment record not found');
 }
 
-/* ---------- 2) PhonePe Business Payment Gateway (Standard Checkout) ---------- */
+/* ---------- 2) PhonePe Business Payment Gateway ---------- */
 function phonePeBaseUrl() {
   return (P('PHONEPE_ENV') || 'SANDBOX').toUpperCase() === 'PROD'
     ? 'https://api.phonepe.com/apis/hermes'
@@ -222,7 +253,7 @@ function createPhonePeOrder(req) {
   const saltKey = P('PHONEPE_SALT_KEY');
   const saltIndex = P('PHONEPE_SALT_INDEX') || '1';
   if (!merchantId || merchantId === 'PASTE_HERE' || !saltKey || saltKey === 'PASTE_HERE') {
-    throw new Error('PhonePe PG credentials not configured in Script Properties. Use Direct UPI (₹0 Fee) or add PHONEPE_MERCHANT_ID & PHONEPE_SALT_KEY.');
+    throw new Error('PhonePe PG credentials not configured in Script Properties.');
   }
   const plan = planById(req.planId);
   const d = findDiscount(req.code, Number(plan.price));
@@ -271,10 +302,10 @@ function checkPhonePeStatus(req) {
   if (j.success && j.code === 'PAYMENT_SUCCESS') {
     const plan = planById(req.planId);
     const d = findDiscount(req.discountCode, Number(plan.price));
-    sheet('Payments').appendRow([
+    sheet('Payments').appendRow(safeRow([
       new Date(), req.customerId, req.planId, req.discountCode || '', d.final,
       req.merchantTransactionId, (j.data && j.data.transactionId) || 'PHONEPE', 'PAID',
-    ]);
+    ]));
     if (req.discountCode && d.row) sheet('Discounts').getRange(d.row, d.usedCol).setValue(d.used + 1);
     markCustomerPaymentStatus(req.customerId, 'PAID');
     logAudit('Payments', 'Confirmed PhonePe PG payment ' + req.merchantTransactionId, 'PhonePe');
@@ -307,68 +338,71 @@ function confirmPayment(req) {
 
   const plan = planById(req.planId);
   const d = findDiscount(req.discountCode, Number(plan.price));
-  sheet('Payments').appendRow([new Date(), req.customerId, req.planId, req.discountCode || '', d.final, req.orderId, req.paymentId, 'PAID']);
+  sheet('Payments').appendRow(safeRow([
+    new Date(), req.customerId, req.planId, req.discountCode || '', d.final, req.orderId, req.paymentId, 'PAID',
+  ]));
   if (req.discountCode && d.row) sheet('Discounts').getRange(d.row, d.usedCol).setValue(d.used + 1);
   markCustomerPaymentStatus(req.customerId, 'PAID');
   logAudit('Payments', 'Confirmed Razorpay payment ' + req.paymentId, 'Razorpay');
   return { status: 'PAID' };
 }
 
-/* ---------- Billing & TPA Pre-Auth (ported from Hospital Manager) ---------- */
-function saveBill(b) {
-  const sh = sheet('Bills');
-  if (!sh) throw new Error('Bills tab missing. Run setupSheet() once in Apps Script.');
-  sh.appendRow([
-    b.billId, b.date || fmtDate(new Date()), b.patient, b.idNumber || '',
-    Number(b.consultFee || 0), Number(b.wardFee || 0), Number(b.discount || 0),
-    Number(b.total || 0), b.status || 'Pending', b.paymentRef || '',
-  ]);
-  logAudit('Billing', 'Created invoice ' + b.billId + ' for ' + b.patient + ' (Rs ' + b.total + ')', 'Billing');
-  return { billId: b.billId };
-}
+// Billing & TPA module commented out
+// /* ---------- Admin Billing & TPA Pre-Auth ---------- */
+// function saveBill(b) {
+//   const sh = sheet('Bills');
+//   if (!sh) throw new Error('Bills tab missing. Run setupSheet() once in Apps Script.');
+//   sh.appendRow(safeRow([
+//     b.billId, b.date || fmtDate(new Date()), b.patient, b.idNumber || '',
+//     Number(b.consultFee || 0), Number(b.wardFee || 0), Number(b.discount || 0),
+//     Number(b.total || 0), b.status || 'Pending', b.paymentRef || '',
+//   ]));
+//   logAudit('Billing', 'Created invoice ' + b.billId + ' for ' + b.patient + ' (Rs ' + b.total + ')', 'Billing');
+//   return { billId: b.billId };
+// }
 
-function markBillPaid(billId, paymentRef) {
-  const sh = sheet('Bills');
-  const v = sh.getDataRange().getValues();
-  const h = v[0];
-  for (let i = 1; i < v.length; i++) {
-    if (String(v[i][h.indexOf('billId')]) === String(billId)) {
-      sh.getRange(i + 1, h.indexOf('status') + 1).setValue('Paid');
-      if (paymentRef) sh.getRange(i + 1, h.indexOf('paymentRef') + 1).setValue(paymentRef);
-      logAudit('Billing', 'Marked invoice ' + billId + ' as Paid', 'Billing');
-      return { status: 'Paid' };
-    }
-  }
-  throw new Error('Invoice not found');
-}
+// function markBillPaid(billId, paymentRef) {
+//   const sh = sheet('Bills');
+//   const v = sh.getDataRange().getValues();
+//   const h = v[0];
+//   for (let i = 1; i < v.length; i++) {
+//     if (String(v[i][h.indexOf('billId')]) === String(billId)) {
+//       sh.getRange(i + 1, h.indexOf('status') + 1).setValue('Paid');
+//       if (paymentRef) sh.getRange(i + 1, h.indexOf('paymentRef') + 1).setValue(safeCell(paymentRef));
+//       logAudit('Billing', 'Marked invoice ' + billId + ' as Paid', 'Billing');
+//       return { status: 'Paid' };
+//     }
+//   }
+//   throw new Error('Invoice not found');
+// }
 
-function savePreAuth(c) {
-  const sh = sheet('PreAuths');
-  if (!sh) throw new Error('PreAuths tab missing. Run setupSheet() once in Apps Script.');
-  sh.appendRow([
-    c.claimId, c.date || fmtDate(new Date()), c.patient, c.idNumber || '',
-    c.insurer, Number(c.estimatedAmount || 0), Number(c.approvedAmount || 0), c.status || 'Submitted',
-  ]);
-  logAudit('TPA Pre-Auth', 'Submitted claim ' + c.claimId + ' (' + c.insurer + ') for ' + c.patient, 'Billing');
-  return { claimId: c.claimId };
-}
+// function savePreAuth(c) {
+//   const sh = sheet('PreAuths');
+//   if (!sh) throw new Error('PreAuths tab missing. Run setupSheet() once in Apps Script.');
+//   sh.appendRow(safeRow([
+//     c.claimId, c.date || fmtDate(new Date()), c.patient, c.idNumber || '',
+//     c.insurer, Number(c.estimatedAmount || 0), Number(c.approvedAmount || 0), c.status || 'Submitted',
+//   ]));
+//   logAudit('TPA Pre-Auth', 'Submitted claim ' + c.claimId + ' (' + c.insurer + ') for ' + c.patient, 'Billing');
+//   return { claimId: c.claimId };
+// }
 
-function updatePreAuthStatus(claimId, status, approvedAmount) {
-  const sh = sheet('PreAuths');
-  const v = sh.getDataRange().getValues();
-  const h = v[0];
-  for (let i = 1; i < v.length; i++) {
-    if (String(v[i][h.indexOf('claimId')]) === String(claimId)) {
-      sh.getRange(i + 1, h.indexOf('status') + 1).setValue(status);
-      if (approvedAmount !== undefined) sh.getRange(i + 1, h.indexOf('approvedAmount') + 1).setValue(Number(approvedAmount));
-      logAudit('TPA Pre-Auth', 'Updated claim ' + claimId + ' to ' + status, 'Billing');
-      return { status: status };
-    }
-  }
-  throw new Error('Pre-Auth claim not found');
-}
+// function updatePreAuthStatus(claimId, status, approvedAmount) {
+//   const sh = sheet('PreAuths');
+//   const v = sh.getDataRange().getValues();
+//   const h = v[0];
+//   for (let i = 1; i < v.length; i++) {
+//     if (String(v[i][h.indexOf('claimId')]) === String(claimId)) {
+//       sh.getRange(i + 1, h.indexOf('status') + 1).setValue(safeCell(status));
+//       if (approvedAmount !== undefined) sh.getRange(i + 1, h.indexOf('approvedAmount') + 1).setValue(Number(approvedAmount));
+//       logAudit('TPA Pre-Auth', 'Updated claim ' + claimId + ' to ' + status, 'Billing');
+//       return { status: status };
+//     }
+//   }
+//   throw new Error('Pre-Auth claim not found');
+// }
 
-/* ---------- Customers & e-ID ---------- */
+/* ---------- Customers & e-ID (Private Drive Photos) ---------- */
 function ageCode(age) { return age < 21 ? 'S' : (age <= 60 ? 'A' : 'E'); }
 
 function makeIdNumber(c, existing) {
@@ -400,23 +434,24 @@ function registerCustomer(c) {
   const dupe = v.slice(1).filter(r => r[h.indexOf('aadhaarHash')] === hash && r[h.indexOf('cardType')] === c.cardType)[0];
   if (dupe) return { customerId: dupe[h.indexOf('customerId')], idNumber: dupe[h.indexOf('idNumber')] };
 
-  let photoUrl = '';
+  // Store photo privately in Drive (NO public sharing link)
+  let photoRef = '';
   if (c.photoBase64) {
     const blob = Utilities.newBlob(Utilities.base64Decode(c.photoBase64), c.photoMime || 'image/jpeg', 'photo_' + Date.now() + '.jpg');
     const f = DriveApp.getFolderById(P('DRIVE_FOLDER_ID')).createFile(blob);
-    f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    photoUrl = 'https://drive.google.com/uc?export=view&id=' + f.getId();
+    // Keep file strictly private to the hospital Google account
+    photoRef = 'drive:' + f.getId();
   }
 
   const customerId = Utilities.getUuid();
   const idNumber = makeIdNumber(c, ids);
   const full = P('STORE_FULL_AADHAAR') === 'true';
-  sh.appendRow([
+  sh.appendRow(safeRow([
     customerId, idNumber, new Date(), c.name, c.phone, c.email || '', c.address || '', c.dob, c.age,
     ageCode(c.age), c.patientType, c.cardType,
     'XXXXXXXX' + c.aadhaar.slice(-4), hash, full ? c.aadhaar : '',
-    c.pan || '', photoUrl, c.planId || '', 'PENDING',
-  ]);
+    c.pan || '', photoRef, c.planId || '', 'PENDING',
+  ]));
   logAudit('Registration', 'Registered ' + c.name + ' (e-ID: ' + idNumber + ')', 'Patient');
   return { customerId: customerId, idNumber: idNumber };
 }
@@ -427,10 +462,26 @@ function getIdCard(idNumber) {
   const r = v.slice(1).filter(x => x[h.indexOf('idNumber')] === idNumber)[0];
   if (!r) throw new Error('ID not found');
   const g = k => r[h.indexOf(k)];
+
+  // Resolve private Drive photo into a data URI on the server (no public link needed)
+  let photoUrl = '';
+  const stored = String(g('photoUrl') || '');
+  if (stored.indexOf('drive:') === 0) {
+    try {
+      const file = DriveApp.getFileById(stored.slice(6));
+      const blob = file.getBlob();
+      photoUrl = 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
+    } catch (e) {
+      photoUrl = '';
+    }
+  } else if (stored.indexOf('https://') === 0) {
+    photoUrl = stored;
+  }
+
   return {
     idNumber: g('idNumber'), name: g('name'), dob: fmtDate(g('dob')),
     ageCode: g('ageCode'), patientType: g('patientType'), cardType: g('cardType'),
-    aadhaarLast4: String(g('aadhaarMasked')).slice(-4), photoUrl: g('photoUrl'),
+    aadhaarLast4: String(g('aadhaarMasked')).slice(-4), photoUrl: photoUrl,
   };
 }
 
@@ -447,9 +498,10 @@ function setupSheet() {
   const cur = props.getProperties();
   const add = { SHEET_ID: ss.getId() };
   if (!cur.TOKEN) add.TOKEN = Utilities.getUuid().replace(/-/g, '');
+  if (!cur.ADMIN_TOKEN) add.ADMIN_TOKEN = 'ADM-' + Utilities.getUuid().replace(/-/g, '').slice(0, 20);
   if (!cur.AADHAAR_SALT) add.AADHAAR_SALT = Utilities.getUuid() + Utilities.getUuid();
   if (!cur.STORE_FULL_AADHAAR) add.STORE_FULL_AADHAAR = 'false';
-  if (!cur.DRIVE_FOLDER_ID) add.DRIVE_FOLDER_ID = DriveApp.createFolder('Lifeline Customer Photos').getId();
+  if (!cur.DRIVE_FOLDER_ID) add.DRIVE_FOLDER_ID = DriveApp.createFolder('Lifeline Customer Photos (Private)').getId();
   if (!cur.PHONEPE_ENV) add.PHONEPE_ENV = 'SANDBOX';
   if (!cur.PHONEPE_SALT_INDEX) add.PHONEPE_SALT_INDEX = '1';
   ['PHONEPE_MERCHANT_ID', 'PHONEPE_SALT_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_SECRET', 'PLACES_API_KEY', 'PLACE_ID'].forEach(function (k) {
@@ -485,7 +537,7 @@ function setupSheet() {
     const t = TABS[name];
     const sh = ss.getSheetByName(name) || ss.insertSheet(name);
     if (sh.getLastRow() === 0) {
-      sh.getRange(1, 1, 1, t.h.length).setValues([t.h]).setFontWeight('bold').setBackground('#1E3A7A').setFontColor('#ffffff');
+      sh.getRange(1, 1, 1, t.h.length).setValues([t.h]).setFontWeight('bold').setBackground('#141C50').setFontColor('#ffffff');
       sh.setFrozenRows(1);
       (TEXT_COLS[name] || []).forEach(function (col) {
         sh.getRange(2, t.h.indexOf(col) + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
@@ -494,5 +546,9 @@ function setupSheet() {
     }
   });
 
-  Logger.log('Upgrade complete! Existing data preserved. TOKEN: ' + props.getProperty('TOKEN'));
+  Logger.log(
+    'Security upgrade complete! Existing data preserved.' +
+    '\nPUBLIC TOKEN (src/config.js): ' + props.getProperty('TOKEN') +
+    '\nSTAFF ADMIN_TOKEN (enter in Billing & TPA screen — DO NOT put in config.js): ' + props.getProperty('ADMIN_TOKEN')
+  );
 }

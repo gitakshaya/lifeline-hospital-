@@ -86,6 +86,7 @@ export default function HomeScreen({ navigation }) {
                 <Text style={{ color: colors.muted, fontSize: 14 }}>VibeCheck, Basic, Family & Senior 60+ plans.</Text>
               </Card>
             </ScalePressable>
+            {/* Billing & TPA Desk quick-action card commented out
             <ScalePressable style={{ flex: 1 }} onPress={() => navigation.navigate('Billing')}>
               <Card accentColor={BRAND.ink}>
                 <View style={[s.tile, { backgroundColor: BRAND.mist }]}>
@@ -95,6 +96,7 @@ export default function HomeScreen({ navigation }) {
                 <Text style={{ color: colors.muted, fontSize: 14 }}>Invoices, printable receipts & IRDAI / PM-JAY pre-auth.</Text>
               </Card>
             </ScalePressable>
+            */}
             <ScalePressable style={{ flex: 1 }} onPress={() => Linking.openURL(`tel:${HOSPITAL.emergencyNumber}`)}>
               <Card accentColor={BRAND.green}>
                 <View style={[s.tile, { backgroundColor: BRAND.sage }]}>

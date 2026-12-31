@@ -9,7 +9,7 @@ import HomeScreen from './src/screens/HomeScreen';
 import FacilitiesScreen from './src/screens/FacilitiesScreen';
 import PlansScreen from './src/screens/PlansScreen';
 import PlanDetailScreen from './src/screens/PlanDetailScreen';
-import BillingScreen from './src/screens/BillingScreen';
+// import BillingScreen from './src/screens/BillingScreen'; // Billing & TPA module commented out
 import ReviewsScreen from './src/screens/ReviewsScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
@@ -108,7 +108,7 @@ function Tabs() {
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Lifeline' }} />
       <Tab.Screen name="Facilities" component={FacilitiesScreen} />
       <Tab.Screen name="Plans" component={PlansScreen} />
-      <Tab.Screen name="Billing" component={BillingScreen} options={{ title: 'Billing & TPA' }} />
+      {/* <Tab.Screen name="Billing" component={BillingScreen} options={{ title: 'Billing & TPA' }} /> */}
       <Tab.Screen name="Reviews" component={ReviewsScreen} />
       <Tab.Screen name="Theme" component={SettingsScreen} />
     </Tab.Navigator>
